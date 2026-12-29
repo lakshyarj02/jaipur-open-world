@@ -183,9 +183,12 @@ $('btn-audio').addEventListener('click', () => {
   $('icon-sound-off').classList.toggle('hidden', !muted);
 });
 
-if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
-  touchControls.classList.remove('hidden');
+function syncTouchVisibility() {
+  const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.matchMedia('(max-width: 760px)').matches;
+  touchControls.classList.toggle('hidden', !isTouch);
 }
+syncTouchVisibility();
+window.addEventListener('resize', syncTouchVisibility);
 touchControls.querySelectorAll('.touch-btn').forEach((btn) => {
   const key = btn.dataset.key;
   const down = (e) => { e.preventDefault(); engine.setTouchInput(key, true); };
