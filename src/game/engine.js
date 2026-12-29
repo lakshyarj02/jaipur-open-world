@@ -376,14 +376,16 @@ export class JaipurOpenWorldEngine {
   }
 
   loop = () => {
-    this.rafId = requestAnimationFrame(this.loop);
     const now = performance.now();
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
     this.elapsed += dt;
 
     this.update(dt);
-    this.renderer.render(this.scene, this.camera);
+    if (this.state !== 'map') {
+      this.renderer.render(this.scene, this.camera);
+    }
+    this.rafId = requestAnimationFrame(this.loop);
   };
 
   update(dt) {

@@ -12,7 +12,7 @@ function configureTex(canvas, repeatX = 1, repeatY = 1, isColor = true) {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
-  tex.anisotropy = 8;
+  tex.anisotropy = 4;
   if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
@@ -506,6 +506,53 @@ export function createTextures() {
     return tex;
   }
 
+  // 14. Seamless Aravalli Terrain Rock & Scrub Detail Texture
+  const terrainRock = (() => {
+    const { c, ctx } = makeCanvas(512, 512);
+    ctx.fillStyle = '#cfcfcf';
+    ctx.fillRect(0, 0, 512, 512);
+    // Fine mottled rocky strata
+    for (let i = 0; i < 18000; i++) {
+      const v = 165 + Math.floor((Math.random() - 0.5) * 90);
+      ctx.fillStyle = `rgb(${v},${v},${v})`;
+      const s = Math.random() > 0.78 ? 3 : 2;
+      ctx.fillRect(Math.random() * 512, Math.random() * 512, s, Math.random() > 0.6 ? 1 : s);
+    }
+    // Subtle horizontal sedimentary rock striations
+    for (let y = 0; y < 512; y += 16) {
+      ctx.fillStyle = `rgba(95, 82, 70, ${0.06 + Math.random() * 0.1})`;
+      ctx.fillRect(0, y, 512, 2 + Math.random() * 4);
+    }
+    const tex = configureTex(c, 28, 34, true);
+    tex.anisotropy = 1;
+    return tex;
+  })();
+
+  // 15. Sandstone Carved Ashlar Bump Map (gives walls, forts & havelis crisp sunlit depth!)
+  const stoneBump = (() => {
+    const { c, ctx } = makeCanvas(256, 256);
+    ctx.fillStyle = '#909090';
+    ctx.fillRect(0, 0, 256, 256);
+    const rows = 8;
+    const cols = 4;
+    const rh = 256 / rows;
+    const cw = 256 / cols;
+    for (let r = 0; r < rows; r++) {
+      const ox = (r % 2) * (cw * 0.5);
+      for (let col = -1; col <= cols; col++) {
+        const v = 148 + Math.floor((Math.random() - 0.5) * 42);
+        ctx.fillStyle = `rgb(${v},${v},${v})`;
+        ctx.fillRect(col * cw + ox + 2, r * rh + 2, cw - 4, rh - 4);
+      }
+    }
+    for (let i = 0; i < 4000; i++) {
+      const v = 80 + Math.floor(Math.random() * 140);
+      ctx.fillStyle = `rgb(${v},${v},${v})`;
+      ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+    }
+    return configureTex(c, 1, 1, false);
+  })();
+
   return {
     asphaltColor,
     asphaltBump,
@@ -524,6 +571,8 @@ export function createTextures() {
     wtpGlass,
     tireTread,
     checkered,
+    terrainRock,
+    stoneBump,
     makeBanner,
     makeMetroSign,
   };

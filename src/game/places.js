@@ -1,6 +1,81 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { WATER_Y, LAKE } from './worldData.js';
 import { createAutoRickshaw } from './car.js';
+
+// Merge static child meshes sharing the same material & shadow flags to slash draw calls
+export function batchStaticGroup(root, skipSet = new Set()) {
+  if (globalThis.__DISABLE_BATCH__) return root;
+  root.updateMatrixWorld(true);
+  const invRoot = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const relMat = new THREE.Matrix4();
+
+  const buckets = new Map();
+  const candidates = [];
+
+  root.traverse((obj) => {
+    if (!obj.isMesh || obj.isInstancedMesh) return;
+    if (skipSet.has(obj)) return;
+    if (!obj.material || Array.isArray(obj.material)) return;
+    if (!obj.geometry?.attributes?.position) return;
+    // Skip transparent/additive meshes to preserve draw order
+    if (obj.material.transparent) return;
+
+    const geo = obj.geometry;
+    const hasUV = Boolean(geo.attributes.uv);
+    const hasColor = Boolean(geo.attributes.color);
+    const key = `${obj.material.uuid}|${obj.castShadow ? 1 : 0}|${obj.receiveShadow ? 1 : 0}|${hasUV ? 1 : 0}|${hasColor ? 1 : 0}`;
+    if (!buckets.has(key)) {
+      buckets.set(key, {
+        material: obj.material,
+        castShadow: obj.castShadow,
+        receiveShadow: obj.receiveShadow,
+        hasUV,
+        hasColor,
+        items: [],
+      });
+    }
+    buckets.get(key).items.push(obj);
+    candidates.push(obj);
+  });
+
+  const mergedMeshes = [];
+  for (const bucket of buckets.values()) {
+    if (bucket.items.length < 3) continue; // Only merge when worthwhile
+    const geos = [];
+    for (const mesh of bucket.items) {
+      let g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+      if (!g.attributes.normal) g.computeVertexNormals();
+      // Keep strictly matching attributes so mergeGeometries never fails
+      for (const attr of Object.keys(g.attributes)) {
+        if (attr !== 'position' && attr !== 'normal' && !(bucket.hasUV && attr === 'uv') && !(bucket.hasColor && attr === 'color')) {
+          g.deleteAttribute(attr);
+        }
+      }
+      relMat.multiplyMatrices(invRoot, mesh.matrixWorld);
+      g.applyMatrix4(relMat);
+      geos.push(g);
+    }
+
+    const merged = mergeGeometries(geos, false);
+    geos.forEach((g) => g.dispose());
+    if (!merged) continue;
+
+    const m = new THREE.Mesh(merged, bucket.material);
+    m.castShadow = bucket.castShadow;
+    m.receiveShadow = bucket.receiveShadow;
+    m.matrixAutoUpdate = false;
+    m.updateMatrix();
+    mergedMeshes.push(m);
+
+    for (const old of bucket.items) {
+      if (old.parent) old.parent.remove(old);
+    }
+  }
+
+  mergedMeshes.forEach((m) => root.add(m));
+  return root;
+}
 
 // Shared architectural helper: Rajasthani Chhatri cupola
 function createChhatri(radius, height, stoneMat, trimMat, domeMat, brassMat) {
@@ -168,7 +243,7 @@ function buildHawaMahal(mats, textures) {
     group.add(bWin);
   }
 
-  group.position.set(-20.5, 0, -28);
+  group.position.set(-20.5, 0, -38);
   group.rotation.y = Math.PI / 2;
   return group;
 }
@@ -223,7 +298,7 @@ function buildBadiChaupar(mats) {
 function buildCityPalaceAndJantarMantar(mats, flagMeshes) {
   const g = new THREE.Group();
   const { pinkMat, deepPinkMat, creamMat, trimMat, jaliMat, amerMat, brassMat, flagMat } = mats;
-  g.position.set(-210, 0, 0);
+  g.position.set(-242, 0, 0);
 
   // --- Chandra Mahal (Royal City Palace) on North-West side of courtyard ---
   const palace = new THREE.Group();
@@ -775,9 +850,11 @@ function buildAmerFort(mats, textures, flagMeshes, worldData) {
 }
 
 // 10. Dense Pink City Bazaar Haveli Blocks along Old City streets + Flora + Great Wall
-function buildCityBlocksAndNature(scene, worldData, mats) {
+function buildCityBlocksAndNature(scene, worldData, mats, textures) {
   const { pinkMat, deepPinkMat, creamMat, trimMat, shopMat, jaliMat, amerPlain, brassMat } = mats;
-  const facades = [pinkMat, deepPinkMat, new THREE.MeshStandardMaterial({ color: 0xe3937e, roughness: 0.86 })];
+  const salmonMat = pinkMat.clone();
+  salmonMat.color.setHex(0xeba390);
+  const facades = [pinkMat, deepPinkMat, salmonMat];
   const cityGroup = new THREE.Group();
 
   // Check if a position is strictly clear of ALL roads, circles, junctions, landmarks & metro stations!
@@ -828,49 +905,99 @@ function buildCityBlocksAndNature(scene, worldData, mats) {
     const b = new THREE.Group();
     b.position.set(x, y, z);
 
-    const box = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-    box.position.y = h * 0.5;
+    // Main masonry mass grounded firmly below terrain
+    const box = new THREE.Mesh(new THREE.BoxGeometry(w, h + 1.0, d), mat);
+    box.position.y = (h - 1.0) * 0.5;
     box.castShadow = idx % 3 === 0;
     box.receiveShadow = true;
     b.add(box);
 
-    // Wrapped white cornice bands
-    const corn = new THREE.Mesh(new THREE.BoxGeometry(w + 0.7, 0.5, d + 0.7), trimMat);
+    // Wrap-around white cornice bands + ground/mid belts
+    const corn = new THREE.Mesh(new THREE.BoxGeometry(w + 0.8, 0.5, d + 0.8), trimMat);
     corn.position.y = h + 0.15;
     b.add(corn);
-    const midBand = new THREE.Mesh(new THREE.BoxGeometry(w + 0.5, 0.3, d + 0.5), trimMat);
-    midBand.position.y = 4.5;
+    const midBand = new THREE.Mesh(new THREE.BoxGeometry(w + 0.55, 0.34, d + 0.55), trimMat);
+    midBand.position.y = 4.55;
     b.add(midBand);
 
-    // Front/back shopfronts or jali windows on main road-facing blocks
-    if (Math.abs(x) < 190 && z > -170 && z < 320) {
-      const shopF = new THREE.Mesh(new THREE.PlaneGeometry(w - 1, 4.1), shopMat);
-      shopF.position.set(0, 2.05, d * 0.5 + 0.07);
-      b.add(shopF);
-      const winF = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.3), jaliMat);
-      winF.position.set(-w * 0.25, 6.7, d * 0.5 + 0.08);
-      b.add(winF);
-      const winF2 = winF.clone();
-      winF2.position.x = w * 0.25;
-      b.add(winF2);
+    // Rich 4-sided Jaipur detailing (shopfronts, chhajja eaves, jali windows & mini-jharokha bays!)
+    for (let side = 0; side < 4; side++) {
+      const faceW = side % 2 === 0 ? w : d;
+      const faceD = side % 2 === 0 ? d : w;
+      const face = new THREE.Group();
+      face.rotation.y = (side * Math.PI) / 2;
+
+      // Ground-floor arched bazaar colonnade
+      const shopF = new THREE.Mesh(new THREE.PlaneGeometry(faceW - 1.2, 4.1), shopMat);
+      shopF.position.set(0, 2.05, faceD * 0.5 + 0.08);
+      face.add(shopF);
+
+      // Sloped overhanging chhajja eave
+      const eave = new THREE.Mesh(new THREE.BoxGeometry(faceW + 0.4, 0.24, 1.1), trimMat);
+      eave.position.set(0, 4.5, faceD * 0.5 + 0.45);
+      eave.rotation.x = 0.24;
+      face.add(eave);
+
+      // Upper story Jali windows across every wall (zero blank walls!)
+      const nWin = Math.max(2, Math.floor(faceW / 5.5));
+      for (let wi = 0; wi < nWin; wi++) {
+        const wx = (wi - (nWin - 1) * 0.5) * 4.6;
+        const win = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 2.5), jaliMat);
+        win.position.set(wx, 6.85, faceD * 0.5 + 0.09);
+        face.add(win);
+
+        // Projecting mini-jharokha balcony on center hero windows of main facades
+        if (side < 2 && wi === Math.floor(nWin / 2) && idx % 2 === 0) {
+          const jBase = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.35, 1.2), trimMat);
+          jBase.position.set(wx, 5.45, faceD * 0.5 + 0.55);
+          face.add(jBase);
+          const jHood = new THREE.Mesh(new THREE.SphereGeometry(1.45, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.5), mat);
+          jHood.scale.set(1.05, 0.55, 0.72);
+          jHood.position.set(wx, 8.2, faceD * 0.5 + 0.45);
+          face.add(jHood);
+        }
+      }
+
+      // Rooftop kangura battlements along all 4 sides
+      const nMerl = Math.max(3, Math.floor(faceW / 3.8));
+      for (let mi = 0; mi < nMerl; mi++) {
+        const mx = (mi - (nMerl - 1) * 0.5) * 3.4;
+        const merl = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.65, 0.4), trimMat);
+        merl.position.set(mx, h + 0.72, faceD * 0.5 - 0.15);
+        face.add(merl);
+      }
+
+      b.add(face);
     }
 
-    if (idx % 7 === 0) {
-      const ch = createChhatri(1.4, 3.6, mat, trimMat, creamMat, brassMat);
+    // Rooftop chhatri cupolas or recessed terrace cabin
+    if (idx % 4 === 0) {
+      const ch = createChhatri(1.45, 3.8, mat, trimMat, creamMat, brassMat);
       ch.position.set(w * 0.26, h + 0.4, d * 0.26);
       b.add(ch);
+    }
+    if (idx % 6 === 2) {
+      const ch2 = createChhatri(1.2, 3.2, mat, trimMat, pinkMat, brassMat);
+      ch2.position.set(-w * 0.26, h + 0.4, -d * 0.24);
+      b.add(ch2);
     }
     cityGroup.add(b);
   });
 
-  // Universal strict prop clearance guard (ZERO trees/palms/bushes/rickshaws ever on ANY road!)
-  function isClearForProp(x, z, extra = 7.5) {
+  // Universal strict prop clearance guard (ZERO trees/palms/bushes/boulders/rickshaws on ANY road!)
+  function isClearForProp(x, z, extra = 8.0) {
+    if (worldData.isNearLakeWater(x, z)) return false;
     const ri = worldData.getRoadInfo(x, z);
     if (ri.dist < ri.halfW + extra) return false;
-    if (worldData.isInsideCircle(x, z, 6)) return false;
-    if (worldData.isInsideJunction(x, z, 6)) return false;
+    if (worldData.isInsideCircle(x, z, 8)) return false;
+    if (worldData.isInsideJunction(x, z, 8)) return false;
+    for (const lm of worldData.landmarks) {
+      const pl = lm.plaza;
+      if (Math.abs(x - pl.cx) < pl.rx * 0.95 && Math.abs(z - pl.cz) < pl.rz * 0.95) return false;
+    }
     for (const st of worldData.metroStations) {
-      if (Math.hypot(x - st.boardX, z - st.boardZ) < 12) return false;
+      if (Math.hypot(x - st.x, z - st.z) < 20) return false;
+      if (Math.hypot(x - st.boardX, z - st.boardZ) < 14) return false;
     }
     return true;
   }
@@ -885,7 +1012,8 @@ function buildCityBlocksAndNature(scene, worldData, mats) {
     [48, 221, Math.PI / 2],
   ];
   rickSpots.forEach(([x, z, rot]) => {
-    if (!isClearForProp(x, z, 2.5)) return;
+    const ri = worldData.getRoadInfo(x, z);
+    if (ri.dist < ri.halfW + 2.4) return;
     const r = createAutoRickshaw();
     r.position.set(x, 0.14, z);
     r.rotation.y = rot;
@@ -914,69 +1042,170 @@ function buildCityBlocksAndNature(scene, worldData, mats) {
     cityGroup.add(bastion);
   }
 
-  // Lush Date Palms around Ram Niwas Garden (Albert Hall) & Man Sagar Lakefront + Khejri trees on Aravallis!
+  // Lush Date Palms around Ram Niwas Garden (Albert Hall) & Man Sagar Lakefront
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3e2a, roughness: 0.92 });
-  const leafMat = new THREE.MeshStandardMaterial({ color: 0x3b6936, roughness: 0.88 });
-  const palmMat = new THREE.MeshStandardMaterial({ color: 0x457038, roughness: 0.82 });
+  const palmMat = new THREE.MeshStandardMaterial({ color: 0x3b6e35, roughness: 0.82 });
   const bougMat = new THREE.MeshStandardMaterial({ color: 0xb82e68, roughness: 0.82 });
 
-  const treeSpots = [
-    // Ram Niwas Garden palms framing Albert Hall
-    [-56, 415, true], [-46, 438, true], [56, 415, true], [46, 438, true],
-    [-36, 410, true], [36, 410, true], [-68, 448, true], [68, 448, true],
-    // Jal Mahal lakeside promenade palms (safely behind west curb!)
-    [42, -315, true], [46, -355, true], [48, -395, true], [46, -435, true],
-    // Aravalli hills Khejri trees (strictly clear of ALL mountain roads!)
-    [-110, -235, false], [-145, -295, false], [-245, -315, false], [-290, -345, false],
-    [-395, -405, false], [-295, -530, false], [-220, -610, false], [-130, -700, false],
-    [135, -515, false], [175, -545, false], [210, -590, false], [295, -625, false],
-    [10, -635, false], [-40, -605, false], [95, -650, false], [160, -745, false],
+  const palmSpots = [
+    [-56, 415], [-46, 438], [56, 415], [46, 438],
+    [-36, 410], [36, 410], [-68, 448], [68, 448],
+    [42, -315], [46, -355], [48, -395], [46, -435],
+    [-32, 725], [32, 725], [0, 762], [-22, 756], [22, 756], // Jawahar Circle palms!
   ];
-
-  treeSpots.forEach(([x, z, isPalm]) => {
-    if (worldData.isNearLakeWater(x, z)) return;
-    if (!isClearForProp(x, z, 9.0)) return;
+  palmSpots.forEach(([x, z]) => {
+    if (!isClearForProp(x, z, 8.5)) return;
     const y = worldData.getGroundHeight(x, z);
     const tg = new THREE.Group();
     tg.position.set(x, y - 0.3, z);
-
-    if (isPalm) {
-      const h = 7.5 + Math.random() * 2.5;
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.34, h, 6), trunkMat);
-      trunk.position.y = h * 0.5;
-      tg.add(trunk);
-      for (let f = 0; f < 6; f++) {
-        const ang = (f / 6) * Math.PI * 2;
-        const frond = new THREE.Mesh(new THREE.ConeGeometry(0.75, 4.4, 4), palmMat);
-        frond.position.set(Math.cos(ang) * 1.45, h - 0.3, Math.sin(ang) * 1.45);
-        frond.rotation.z = -Math.cos(ang) * 1.15;
-        frond.rotation.x = Math.sin(ang) * 1.15;
-        tg.add(frond);
-      }
-    } else {
-      const h = 4.6 + Math.random() * 2.4;
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.4, h, 6), trunkMat);
-      trunk.position.y = h * 0.5;
-      tg.add(trunk);
-      const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(2.8, 0), leafMat);
-      crown.scale.set(1.2, 0.8, 1.2);
-      crown.position.y = h + 0.8;
-      crown.castShadow = true;
-      tg.add(crown);
+    const h = 7.5 + (Math.abs(x * z) % 3);
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.34, h, 6), trunkMat);
+    trunk.position.y = h * 0.5;
+    tg.add(trunk);
+    for (let f = 0; f < 7; f++) {
+      const ang = (f / 7) * Math.PI * 2;
+      const frond = new THREE.Mesh(new THREE.ConeGeometry(0.75, 4.5, 4), palmMat);
+      frond.position.set(Math.cos(ang) * 1.5, h - 0.3, Math.sin(ang) * 1.5);
+      frond.rotation.z = -Math.cos(ang) * 1.15;
+      frond.rotation.x = Math.sin(ang) * 1.15;
+      tg.add(frond);
     }
     cityGroup.add(tg);
   });
 
-  // Bougainvillea magenta flower accents around landmark plazas (never on asphalt!)
-  [[-16, -16], [16, -16], [-26, 196], [26, 196], [-198, -18], [-198, 18], [-22, 422], [22, 422]].forEach(([bx, bz]) => {
-    if (!isClearForProp(bx, bz, 6.0)) return;
+  // =========================================================================
+  // DENSE INSTANCED ARAVALLI MOUNTAIN FOREST, GREEN BUSHES & ROCK BOULDERS!
+  // (Ultra-fast GPU instancing -> 1,000+ rich organic props at 60 FPS!)
+  // =========================================================================
+  let seed = 4219;
+  const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+
+  const treePositions = [];
+  for (let attempt = 0; attempt < 3200 && treePositions.length < 540; attempt++) {
+    const tx = -540 + rand() * 1080;
+    const tz = -960 + rand() * 1550;
+    const ty = worldData.getGroundHeight(tx, tz, true);
+    const isHill = ty > 3.5 || tz < -200;
+    if (!isHill && rand() > 0.14) continue;
+    const n = worldData.getGroundNormal(tx, tz);
+    if (n.y < 0.66) continue;
+    if (!isClearForProp(tx, tz, 10.5)) continue;
+    if (Math.abs(tx) < 200 && tz > -160 && tz < 320) continue;
+    treePositions.push({ x: tx, y: ty, z: tz, s: 0.95 + rand() * 1.15, rot: rand() * Math.PI * 2 });
+  }
+
+  // Build Instanced Multi-Cluster Realistic Trees (trunk + 3 organic overlapping leafy crowns!)
+  const tCount = treePositions.length;
+  const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.28, 0.5, 4.8, 5), trunkMat, tCount);
+  const crownGeo = new THREE.IcosahedronGeometry(2.75, 0); // Crisp organic leafy cluster, ultra-fast!
+  const cMatA = new THREE.MeshStandardMaterial({ color: 0x245520, roughness: 0.88 });
+  const cMatB = new THREE.MeshStandardMaterial({ color: 0x356d2a, roughness: 0.86 });
+  const cMatC = new THREE.MeshStandardMaterial({ color: 0x4d8236, roughness: 0.85 });
+  const crownA = new THREE.InstancedMesh(crownGeo, cMatA, tCount);
+  const crownB = new THREE.InstancedMesh(crownGeo, cMatB, tCount);
+  const crownC = new THREE.InstancedMesh(crownGeo, cMatC, tCount);
+  crownA.receiveShadow = true;
+
+  const dummy = new THREE.Object3D();
+  treePositions.forEach((tp, i) => {
+    const s = tp.s;
+    dummy.position.set(tp.x, tp.y + 1.8 * s, tp.z);
+    dummy.rotation.set(0, tp.rot, (rand() - 0.5) * 0.08);
+    dummy.scale.set(s, s * 1.15, s);
+    dummy.updateMatrix();
+    trunkInst.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(tp.x, tp.y + 4.7 * s, tp.z);
+    dummy.rotation.set(rand() * 0.3, tp.rot, rand() * 0.3);
+    dummy.scale.set(s * 1.42, s * 0.8, s * 1.38);
+    dummy.updateMatrix();
+    crownA.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(tp.x + Math.cos(tp.rot) * 1.35 * s, tp.y + 5.5 * s, tp.z + Math.sin(tp.rot) * 1.35 * s);
+    dummy.scale.set(s * 1.02, s * 0.74, s * 1.02);
+    dummy.updateMatrix();
+    crownB.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(tp.x - Math.sin(tp.rot) * 0.95 * s, tp.y + 6.3 * s, tp.z + Math.cos(tp.rot) * 0.95 * s);
+    dummy.scale.set(s * 0.85, s * 0.7, s * 0.88);
+    dummy.updateMatrix();
+    crownC.setMatrixAt(i, dummy.matrix);
+  });
+  cityGroup.add(trunkInst, crownA, crownB, crownC);
+
+  // Dense Green Wild Scrub Bushes across mountain slopes & valleys (680 instanced shrubs!)
+  const bushPositions = [];
+  for (let attempt = 0; attempt < 2800 && bushPositions.length < 680; attempt++) {
+    const bx = -540 + rand() * 1080;
+    const bz = -960 + rand() * 1650;
+    const by = worldData.getGroundHeight(bx, bz, true);
+    if (by < 1.5 && bz > -180 && rand() > 0.2) continue;
+    if (!isClearForProp(bx, bz, 6.8)) continue;
+    if (Math.abs(bx) < 195 && bz > -155 && bz < 310) continue;
+    bushPositions.push({ x: bx, y: by, z: bz, s: 0.85 + rand() * 1.35, rot: rand() * Math.PI * 2 });
+  }
+  const bushInst = new THREE.InstancedMesh(
+    new THREE.IcosahedronGeometry(1.65, 0),
+    new THREE.MeshStandardMaterial({ color: 0x2d5e24, roughness: 0.92 }),
+    bushPositions.length
+  );
+  bushPositions.forEach((bp, i) => {
+    dummy.position.set(bp.x, bp.y + 0.45 * bp.s, bp.z);
+    dummy.rotation.set(rand() * 0.4, bp.rot, rand() * 0.4);
+    dummy.scale.set(bp.s * 1.4, bp.s * 0.72, bp.s * 1.3);
+    dummy.updateMatrix();
+    bushInst.setMatrixAt(i, dummy.matrix);
+  });
+  cityGroup.add(bushInst);
+
+  // Angular Aravalli Sandstone Boulders & Rock Outcrops seated firmly on ledges (never stuck on sheer cliffs!)
+  const rockPositions = [];
+  for (let attempt = 0; attempt < 900 && rockPositions.length < 110; attempt++) {
+    const rx = -520 + rand() * 1040;
+    const rz = -940 + rand() * 900;
+    const ry = worldData.getGroundHeight(rx, rz, true);
+    if (ry < 6.0) continue;
+    if (worldData.getGroundNormal(rx, rz).y < 0.82) continue;
+    if (!isClearForProp(rx, rz, 9.0)) continue;
+    rockPositions.push({ x: rx, y: ry, z: rz, s: 1.4 + rand() * 2.8, rot: rand() * Math.PI * 2 });
+  }
+  const rockInst = new THREE.InstancedMesh(
+    new THREE.DodecahedronGeometry(1.4, 0),
+    new THREE.MeshStandardMaterial({ color: 0x946e50, roughness: 0.95 }),
+    rockPositions.length
+  );
+  rockPositions.forEach((rp, i) => {
+    dummy.position.set(rp.x, rp.y + 0.15 * rp.s, rp.z);
+    dummy.rotation.set(rand() * 0.6, rp.rot, rand() * 0.6);
+    dummy.scale.set(rp.s * (0.95 + rand() * 0.55), rp.s * (0.48 + rand() * 0.35), rp.s * (0.9 + rand() * 0.5));
+    dummy.updateMatrix();
+    rockInst.setMatrixAt(i, dummy.matrix);
+  });
+  cityGroup.add(rockInst);
+
+  // Grounded Bougainvillea flowering planters (multi-tuft green foliage + magenta blossoms, zero floating eggs!)
+  [[-26, 196], [26, 196], [-228, -18], [-228, 18], [-22, 422], [22, 422]].forEach(([bx, bz]) => {
+    if (!isClearForProp(bx, bz, 6.5)) return;
     const by = worldData.getGroundHeight(bx, bz);
-    const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(1.3, 0), bougMat);
-    bush.scale.set(1.3, 0.72, 1.1);
-    bush.position.set(bx, by + 0.55, bz);
-    cityGroup.add(bush);
+    const planter = new THREE.Group();
+    planter.position.set(bx, by, bz);
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.15, 0.7, 8), trimMat);
+    pot.position.y = 0.35;
+    planter.add(pot);
+    const leaf = new THREE.Mesh(new THREE.IcosahedronGeometry(1.15, 0), palmMat);
+    leaf.scale.set(1.15, 0.65, 1.15);
+    leaf.position.y = 1.05;
+    planter.add(leaf);
+    for (let k = 0; k < 3; k++) {
+      const ang = (k / 3) * Math.PI * 2;
+      const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(0.55, 0), bougMat);
+      puff.position.set(Math.cos(ang) * 0.65, 1.35 + (k % 2) * 0.18, Math.sin(ang) * 0.65);
+      planter.add(puff);
+    }
+    cityGroup.add(planter);
   });
 
+  batchStaticGroup(cityGroup);
   scene.add(cityGroup);
 }
 
@@ -1176,22 +1405,33 @@ export function buildAllJaipurPlaces(scene, worldData, textures) {
 
   const flagMeshes = [];
 
-  scene.add(buildHawaMahal(mats, textures));
-  scene.add(buildBadiChaupar(mats));
-  scene.add(buildCityPalaceAndJantarMantar(mats, flagMeshes));
-  scene.add(buildAlbertHallMuseum(mats, flagMeshes));
-  scene.add(buildPatrikaGate(mats, textures));
-  scene.add(buildWorldTradePark(textures));
-  scene.add(buildJorawarSinghGate(mats, textures, worldData));
+  const flagSkip = new Set(flagMeshes);
+  [
+    buildHawaMahal(mats, textures),
+    buildBadiChaupar(mats),
+    buildCityPalaceAndJantarMantar(mats, flagMeshes),
+    buildAlbertHallMuseum(mats, flagMeshes),
+    buildPatrikaGate(mats, textures),
+    buildWorldTradePark(textures),
+    buildJorawarSinghGate(mats, textures, worldData),
+  ].forEach((grp) => {
+    flagMeshes.forEach((f) => flagSkip.add(f));
+    scene.add(batchStaticGroup(grp, flagSkip));
+  });
 
   const { group: lakeGroup, waterUniforms } = buildJalMahalAndLake(mats);
-  scene.add(lakeGroup);
+  scene.add(batchStaticGroup(lakeGroup, flagSkip));
 
-  scene.add(buildNahargarhFort(mats, flagMeshes));
-  scene.add(buildJaigarhFort(mats, flagMeshes));
-  scene.add(buildAmerFort(mats, textures, flagMeshes, worldData));
+  [
+    buildNahargarhFort(mats, flagMeshes),
+    buildJaigarhFort(mats, flagMeshes),
+    buildAmerFort(mats, textures, flagMeshes, worldData),
+  ].forEach((grp) => {
+    flagMeshes.forEach((f) => flagSkip.add(f));
+    scene.add(batchStaticGroup(grp, flagSkip));
+  });
 
-  buildCityBlocksAndNature(scene, worldData, mats);
+  buildCityBlocksAndNature(scene, worldData, mats, textures);
 
   // Subtle floating landmark beacons (only visible from afar on unvisited landmarks!)
   const beaconMat = new THREE.MeshBasicMaterial({

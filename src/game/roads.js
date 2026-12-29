@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { batchStaticGroup } from './places.js';
 
 function buildMaskedRibbon(samples, leftOff, rightOff, yLeft, yRight, uvU, tileLen, material, skipFn = null) {
   const positions = [];
@@ -169,13 +170,14 @@ export function buildRoadNetworkAndTerrain(scene, worldData, textures) {
         arm.position.set(-side * 0.4, 5.1, 0);
         lamp.add(arm);
 
-        const globe = new THREE.Mesh(new THREE.SphereGeometry(0.22, 7, 7), lampGlowMat);
+        const globe = new THREE.Mesh(new THREE.SphereGeometry(0.22, 5, 4), lampGlowMat);
         globe.position.set(-side * 0.82, 4.9, 0);
         lamp.add(globe);
         lampGroup.add(lamp);
       }
     }
   });
+  batchStaticGroup(lampGroup);
   scene.add(lampGroup);
 
   // Seamless plain-asphalt Junction Pads covering EVERY 4-way & T-intersection cleanly!
@@ -241,28 +243,55 @@ export function buildRoadNetworkAndTerrain(scene, worldData, textures) {
   const cx = (b.minX + b.maxX) * 0.5;
   const cz = (b.minZ + b.maxZ) * 0.5;
 
-  const tGeo = new THREE.PlaneGeometry(sizeX, sizeZ, 220, 260);
+  const tGeo = new THREE.PlaneGeometry(sizeX, sizeZ, 160, 185);
   tGeo.rotateX(-Math.PI / 2);
   tGeo.translate(cx, 0, cz);
 
   const posAttr = tGeo.attributes.position;
+  for (let i = 0; i < posAttr.count; i++) {
+    const x = posAttr.getX(i);
+    const z = posAttr.getZ(i);
+    posAttr.setY(i, worldData.getGroundHeight(x, z, true));
+  }
+  tGeo.computeVertexNormals();
+
+  // Slope-aware Aravalli strata & vegetation coloring: lush green scrub on gentle hills, exposed quartzite rock cliffs where steep!
+  const normAttr = tGeo.attributes.normal;
   const colors = new Float32Array(posAttr.count * 3);
-  const cSand = new THREE.Color(0xcfa884);
-  const cGrass = new THREE.Color(0x887d50);
-  const cRock = new THREE.Color(0xa67452);
-  const cPeak = new THREE.Color(0x78523d);
+  const cSand = new THREE.Color(0xc5a27d);
+  const cLushGreen = new THREE.Color(0x326629);
+  const cOliveScrub = new THREE.Color(0x4b7a35);
+  const cCliffRock = new THREE.Color(0x8e694d);
+  const cPeakStone = new THREE.Color(0x6e5542);
   const cTmp = new THREE.Color();
 
   for (let i = 0; i < posAttr.count; i++) {
     const x = posAttr.getX(i);
     const z = posAttr.getZ(i);
-    const h = worldData.getGroundHeight(x, z, true);
-    posAttr.setY(i, h);
+    const h = posAttr.getY(i);
+    const ny = normAttr.getY(i); // 1 = flat, < 0.82 = steep cliff!
+    const steep = THREE.MathUtils.clamp((0.86 - ny) / 0.28, 0, 1);
+    const patch = 0.5 + 0.5 * Math.sin(x * 0.035 + z * 0.028) * Math.cos(x * 0.022 - z * 0.041);
 
-    if (h < 2) cTmp.copy(cSand);
-    else if (h < 26) cTmp.copy(cSand).lerp(cGrass, (h - 2) / 24);
-    else if (h < 62) cTmp.copy(cGrass).lerp(cRock, (h - 26) / 36);
-    else cTmp.copy(cRock).lerp(cPeak, Math.min(1, (h - 62) / 40));
+    if (h < 2.2) {
+      cTmp.copy(cSand);
+    } else if (h < 20) {
+      cTmp.copy(cSand).lerp(patch > 0.35 ? cLushGreen : cOliveScrub, THREE.MathUtils.clamp((h - 2.2) / 11, 0, 1));
+    } else if (h < 68) {
+      cTmp.copy(patch > 0.30 ? cLushGreen : cOliveScrub);
+    } else {
+      cTmp.copy(cLushGreen).lerp(cPeakStone, Math.min(1, (h - 68) / 34));
+    }
+
+    // Blend exposed buff/ochre cliff rock onto genuinely steep cliff faces!
+    if (h > 5) {
+      cTmp.lerp(cCliffRock, steep * 0.72);
+    }
+
+    // Subtle mossy dark shade in cool northern ravines
+    if (h > 10 && normAttr.getZ(i) < -0.22) {
+      cTmp.multiplyScalar(0.84);
+    }
 
     colors[i * 3] = cTmp.r;
     colors[i * 3 + 1] = cTmp.g;
@@ -270,11 +299,15 @@ export function buildRoadNetworkAndTerrain(scene, worldData, textures) {
   }
 
   tGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  tGeo.computeVertexNormals();
 
   const terrainMesh = new THREE.Mesh(
     tGeo,
-    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0.01 })
+    new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      map: textures.terrainRock,
+      roughness: 0.94,
+      metalness: 0.02,
+    })
   );
   terrainMesh.receiveShadow = true;
   scene.add(terrainMesh);

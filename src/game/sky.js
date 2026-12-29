@@ -127,7 +127,7 @@ export function createSkySystem(scene, renderer) {
     TIME_PRESETS.golden.sunIntensity
   );
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(2048, 2048);
+  sunLight.shadow.mapSize.set(1024, 1024);
   sunLight.shadow.camera.near = 10;
   sunLight.shadow.camera.far = 380;
   const sc = 95;

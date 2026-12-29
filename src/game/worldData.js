@@ -25,7 +25,7 @@ export const JUNCTIONS = [
   { cx: 182,  cz: 0,    r: 12.8, y: 0.0 },   // East Royal Hub
   { cx: -182, cz: 210,  r: 12.8, y: 0.0 },   // West Chaupar
   { cx: 182,  cz: 210,  r: 12.8, y: 0.0 },   // East Chaupar
-  { cx: 22,   cz: -245, r: 12.5, y: 0.0 },   // Jorawar Singh Gate approach
+  { cx: 10,   cz: -200, r: 12.2, y: 0.0 },   // Jorawar South Connector (strictly clear of Jorawar Gate!)
   { cx: 182,  cz: -165, r: 12.0, y: 0.0 },   // North East Connector
   { cx: 0,    cz: 585,  r: 13.5, y: 0.0 },   // JLN Marg South Merge
   { cx: 0,    cz: 650,  r: 12.8, y: 0.0 },   // WTP Branch Junction
@@ -40,10 +40,10 @@ export const LANDMARKS = [
     subtitle: 'Palace of Winds',
     tag: 'PINK CITY',
     color: '#e06b58',
-    x: -22, y: 0, z: -28,
+    x: -22, y: 0, z: -38,
     spawn: { x: 0, y: 0, z: 22, heading: Math.PI },
-    discoverR: 46,
-    plaza: { cx: -22, cz: -28, rx: 14, rz: 32, y: 0 },
+    discoverR: 48,
+    plaza: { cx: -22, cz: -38, rx: 14, rz: 28, y: 0 },
     desc: '1799 mein Maharaja Sawai Pratap Singh dwara banwaya gaya 5-manzila honeycomb mahal — 953 jharokhon se thandi hawa aati hai.',
   },
   {
@@ -64,10 +64,10 @@ export const LANDMARKS = [
     subtitle: 'Royal Court & Observatory',
     tag: 'ROYAL HERITAGE',
     color: '#d97f4a',
-    x: -226, y: 0, z: 0,
-    spawn: { x: -168, y: 0, z: 0, heading: -Math.PI / 2 },
-    discoverR: 54,
-    plaza: { cx: -234, cz: 0, rx: 44, rz: 64, y: 0 },
+    x: -242, y: 0, z: 0,
+    spawn: { x: -196, y: 0, z: 0, heading: -Math.PI / 2 },
+    discoverR: 60,
+    plaza: { cx: -244, cz: 0, rx: 52, rz: 64, y: 0 },
     desc: 'Chandra Mahal ka shahi courtyard aur pass hi Samrat Yantra — duniya ka sabse bada patthar ka sundial (Jantar Mantar).',
   },
   {
@@ -342,15 +342,15 @@ export const ROAD_DEFS = [
       [-418, 0.0, 355],
     ],
   },
-  // 11. North East Connector: Jorawar Gate <-> East Drive
+  // 11. North East Connector (starts cleanly SOUTH of Jorawar Singh Gate!)
   {
     id: 'north_east_link',
     name: 'Jorawar East Bypass',
     width: 12.2,
     hasSidewalk: false,
     pts: [
-      [22,  0.0, -245],
-      [96,  0.0, -220],
+      [10,  0.0, -200],
+      [96,  0.0, -188],
       [182, 0.0, -165],
     ],
   },
@@ -559,17 +559,21 @@ export function createWorldData() {
 
   function rawTerrainHeight(x, z) {
     let h = -0.35;
-    const northWeight = THREE.MathUtils.smoothstep(-z, 195, 620);
-    const nwHill = THREE.MathUtils.smoothstep(-x, 120, 360) * THREE.MathUtils.smoothstep(-z, 140, 420);
-    const farNorth = THREE.MathUtils.smoothstep(-z, 540, 880);
-    const n =
-      Math.sin(x * 0.009 + z * 0.006) * 0.5 +
-      Math.cos(x * 0.017 - z * 0.014) * 0.32 +
-      Math.sin(z * 0.024 + x * 0.011) * 0.18;
+    const northWeight = THREE.MathUtils.smoothstep(-z, 175, 580);
+    const nwHill = THREE.MathUtils.smoothstep(-x, 95, 340) * THREE.MathUtils.smoothstep(-z, 115, 390);
+    const farNorth = THREE.MathUtils.smoothstep(-z, 490, 880);
+    const eastRidge = THREE.MathUtils.smoothstep(x, 260, 480) * THREE.MathUtils.smoothstep(-z, 120, 420);
 
-    h += northWeight * (18 + 38 * Math.max(0.1, 0.55 + n * 0.55));
-    h += nwHill * (44 + 20 * Math.max(0.1, 0.6 + n * 0.45));
-    h += farNorth * (48 + 30 * Math.max(0.1, 0.6 + n * 0.5));
+    // Multi-octave ridged fBM for authentic craggy Aravalli quartzite peaks & gullies!
+    const r1 = 1.0 - Math.abs(Math.sin(x * 0.0072 + z * 0.0054) * Math.cos(z * 0.0068 - x * 0.0038));
+    const r2 = 1.0 - Math.abs(Math.sin(x * 0.0145 - z * 0.0125 + 1.1));
+    const r3 = 0.5 + 0.5 * Math.sin(x * 0.029 + z * 0.024) * Math.cos(x * 0.019 - z * 0.031);
+    const crag = Math.pow(r1, 1.5) * 0.58 + Math.pow(r2, 1.8) * 0.28 + r3 * 0.14;
+
+    h += northWeight * (14 + 62 * crag);
+    h += nwHill * (28 + 46 * crag);
+    h += farNorth * (36 + 58 * crag);
+    h += eastRidge * (18 + 38 * crag);
     return h;
   }
 
