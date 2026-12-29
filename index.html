@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>JAIPUR — Open World Heritage Drive</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23231411'/%3E%3Cpolygon points='16,4 28,16 16,28 4,16' fill='none' stroke='%23f5ca74' stroke-width='2.5'/%3E%3Cpolygon points='16,9 23,16 16,23 9,16' fill='%23d86e5c'/%3E%3C/svg%3E" />
+  <meta name="description" content="Explore Jaipur's iconic landmarks in a 3D open-world driving game: Hawa Mahal, Badi Chaupar, City Palace, Jantar Mantar, Albert Hall, Jal Mahal, Nahargarh Fort, Jaigarh Fort, and Amer Fort." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./src/styles.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="game-canvas" aria-label="Jaipur Open World 3D Canvas"></canvas>
+
+    <!-- Loading Overlay -->
+    <div id="loading-screen" class="overlay loading-overlay">
+      <div class="loading-inner">
+        <div class="loading-emblem"></div>
+        <h2 class="loading-title">JAIPUR</h2>
+        <p class="loading-sub">Building Pink City, Lakes &amp; Aravalli Forts…</p>
+        <div class="loading-bar-track"><div id="loading-bar" class="loading-bar-fill"></div></div>
+      </div>
+    </div>
+
+    <!-- Title Screen -->
+    <div id="title-screen" class="title-overlay hidden">
+      <header class="title-top">
+        <div class="brand-lockup">
+          <div class="brand-kicker">OPEN-WORLD JAIPUR &nbsp;•&nbsp; 10 LANDMARKS &nbsp;•&nbsp; 11 METRO STATIONS</div>
+          <h1 class="brand-title">JAIPUR</h1>
+          <p class="brand-subtitle">Hawa Mahal • City Palace • Jantar Mantar • Albert Hall • Patrika Gate • WTP • Jal Mahal • Nahargarh • Jaigarh • Amer Fort + Rideable Pink Line Metro</p>
+        </div>
+      </header>
+
+      <aside class="title-controls-bar" aria-label="Vehicle and lighting setup">
+        <div class="setup-group">
+          <span class="setup-label">CAR LIVERY</span>
+          <div id="livery-picker" class="livery-picker" role="radiogroup" aria-label="Select car livery"></div>
+        </div>
+
+        <div class="setup-divider"></div>
+
+        <div class="setup-group">
+          <span class="setup-label">LIGHTING</span>
+          <div id="time-picker" class="segmented-control" role="radiogroup" aria-label="Select time of day">
+            <button type="button" class="seg-btn" data-time="morning">Morning</button>
+            <button type="button" class="seg-btn active" data-time="golden">Golden</button>
+            <button type="button" class="seg-btn" data-time="sunset">Sunset</button>
+          </div>
+        </div>
+
+        <div class="setup-divider"></div>
+
+        <button id="btn-explore" type="button" class="btn-race">
+          <span>EXPLORE JAIPUR</span>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+        </button>
+      </aside>
+
+      <footer class="title-hints">
+        <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Drive</span>
+        <span><kbd>E</kbd> Board Metro</span>
+        <span><kbd>Space</kbd> Drift</span>
+        <span><kbd>Tab</kbd> Map &amp; Fast Travel</span>
+        <span><kbd>C</kbd> Camera</span>
+      </footer>
+    </div>
+
+    <!-- Free-Roam Open World HUD -->
+    <div id="hud" class="hud hidden" aria-live="off">
+      <div class="hud-top">
+        <div class="hud-top-left">
+          <div class="hud-location-card">
+            <span class="hud-label">LOCATION</span>
+            <div id="hud-place" class="hud-place">Hawa Mahal</div>
+            <div class="hud-meta-row">
+              <span>ALT <strong id="hud-alt">0m</strong></span>
+              <span class="meta-dot">•</span>
+              <span id="hud-compass">N</span>
+            </div>
+          </div>
+
+          <div class="hud-counters">
+            <div class="counter-pill">
+              <span class="counter-label">PLACES</span>
+              <span id="hud-places" class="counter-val">1/10</span>
+            </div>
+            <div class="counter-pill gem-pill">
+              <span class="counter-label">GEMS</span>
+              <span id="hud-gems" class="counter-val">0/18</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hud-top-right">
+          <button id="btn-metro-quick" type="button" class="action-pill-btn metro-pill-btn" title="Ride Jaipur Metro Pink Line">
+            <span>METRO</span>
+          </button>
+          <button id="btn-map" type="button" class="action-pill-btn" title="Open World Map & Fast Travel (Tab)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>
+            <span>MAP</span>
+          </button>
+          <button id="btn-garage" type="button" class="icon-btn" title="Car & Lighting" aria-label="Car and lighting settings">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+          </button>
+          <button id="btn-camera" type="button" class="icon-btn" title="Switch Camera (C)" aria-label="Switch Camera">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+          </button>
+          <button id="btn-audio" type="button" class="icon-btn" title="Mute/Unmute Audio (M)" aria-label="Toggle Audio">
+            <svg id="icon-sound-on" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+            <svg id="icon-sound-off" class="hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+          </button>
+          <button id="btn-reset" type="button" class="icon-btn" title="Reset to Nearest Landmark (R)" aria-label="Reset car">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Boarding Prompt when near any Jaipur Metro Station -->
+      <button id="metro-prompt" type="button" class="metro-prompt hidden">
+        <span class="metro-badge">M</span>
+        <span id="metro-prompt-text">Press [E] to Board Metro</span>
+      </button>
+
+      <!-- Quick Live Garage / Lighting Popover -->
+      <div id="garage-drawer" class="garage-drawer hidden">
+        <div class="setup-group">
+          <span class="setup-label">CAR LIVERY</span>
+          <div id="hud-livery-picker" class="livery-picker"></div>
+        </div>
+        <div class="setup-group">
+          <span class="setup-label">TIME OF DAY</span>
+          <div id="hud-time-picker" class="segmented-control">
+            <button type="button" class="seg-btn" data-time="morning">Morning</button>
+            <button type="button" class="seg-btn active" data-time="golden">Golden</button>
+            <button type="button" class="seg-btn" data-time="sunset">Sunset</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Landmark Discovery Toast -->
+      <div id="discovery-toast" class="discovery-toast hidden">
+        <div id="discovery-tag" class="discovery-tag">LANDMARK DISCOVERED</div>
+        <h3 id="discovery-name" class="discovery-name">Hawa Mahal</h3>
+        <p id="discovery-desc" class="discovery-desc"></p>
+      </div>
+
+      <!-- Gem Toast -->
+      <div id="gem-toast" class="gem-toast hidden">
+        <span id="gem-toast-text">✦ Heritage Gem Collected</span>
+      </div>
+
+      <div class="hud-bottom">
+        <button id="minimap-btn" type="button" class="hud-minimap-wrap" title="Click to open World Map & Fast Travel (Tab)">
+          <canvas id="minimap-canvas" width="156" height="172"></canvas>
+          <span class="minimap-caption">WORLD MAP [TAB]</span>
+        </button>
+
+        <div class="hud-cluster">
+          <div id="drift-badge" class="drift-badge hidden">DRIFT <span id="drift-pts">+0</span></div>
+          <div class="speedo-panel">
+            <svg class="rpm-arc" viewBox="0 0 180 100" aria-hidden="true">
+              <path class="rpm-bg" d="M 18 88 A 72 72 0 0 1 162 88" />
+              <path id="rpm-fill" class="rpm-fg" d="M 18 88 A 72 72 0 0 1 162 88" />
+            </svg>
+            <div class="speedo-center">
+              <div id="hud-speed" class="speedo-num">0</div>
+              <div class="speedo-unit">KM/H</div>
+            </div>
+            <div class="gear-chip"><span class="gear-label">G</span><span id="hud-gear">1</span></div>
+          </div>
+          <div class="nitro-bar-wrap">
+            <span class="nitro-label">NITRO</span>
+            <div class="nitro-track"><div id="hud-nitro" class="nitro-fill"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Touch Controls -->
+      <div id="touch-controls" class="touch-controls hidden">
+        <div class="touch-left">
+          <button type="button" class="touch-btn" data-key="left" aria-label="Steer Left">◀</button>
+          <button type="button" class="touch-btn" data-key="right" aria-label="Steer Right">▶</button>
+        </div>
+        <div class="touch-right">
+          <button type="button" class="touch-btn touch-nitro" data-key="nitro" aria-label="Nitro">N₂O</button>
+          <button type="button" class="touch-btn touch-drift" data-key="drift" aria-label="Drift">DRIFT</button>
+          <button type="button" class="touch-btn touch-brake" data-key="brake" aria-label="Brake">BRK</button>
+          <button type="button" class="touch-btn touch-gas" data-key="gas" aria-label="Gas">GAS</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Rideable Jaipur Metro Pink Line Overlay HUD -->
+    <div id="metro-hud" class="metro-hud hidden">
+      <div class="metro-top-bar">
+        <div class="metro-station-now">
+          <span class="metro-line-tag">JAIPUR METRO • PINK LINE</span>
+          <div id="metro-current-station" class="metro-station-title">Mansarovar</div>
+        </div>
+        <div class="metro-actions">
+          <button id="btn-metro-dir-l" type="button" class="action-pill-btn" title="Go West toward Mansarovar (A)">◄ West</button>
+          <button id="btn-metro-dir-r" type="button" class="action-pill-btn" title="Go East toward Badi Chaupar (D)">East ►</button>
+          <button id="btn-metro-cam" type="button" class="action-pill-btn" title="Camera View (C)">CAM [C]</button>
+          <button id="btn-metro-exit" type="button" class="btn-metro-exit">EXIT AT STATION [E]</button>
+        </div>
+      </div>
+      <div id="metro-route-strip" class="metro-route-strip" aria-label="Jaipur Metro 11 Stations"></div>
+    </div>
+
+    <!-- Interactive World Map & Fast Travel Modal -->
+    <div id="map-modal" class="overlay map-overlay hidden">
+      <div class="map-card">
+        <header class="map-header">
+          <div>
+            <span class="hud-label">JAIPUR OPEN WORLD</span>
+            <h2 class="map-title">Map &amp; Fast Travel</h2>
+          </div>
+          <button id="btn-close-map" type="button" class="icon-btn" aria-label="Close Map">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </header>
+
+        <div class="map-body">
+          <div class="map-canvas-wrap">
+            <canvas id="world-map-canvas" width="460" height="520"></canvas>
+            <div class="map-legend">
+              <span><i class="dot dot-gold"></i> Discovered</span>
+              <span><i class="dot dot-teal"></i> Unvisited</span>
+              <span><i class="dot dot-metro"></i> Metro Line</span>
+              <span><i class="dot dot-gem"></i> Gem</span>
+            </div>
+          </div>
+
+          <div class="map-sidebar">
+            <div class="sidebar-heading">FAST TRAVEL TO LANDMARK</div>
+            <div id="landmark-list" class="landmark-list"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
