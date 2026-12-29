@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { WATER_Y, LAKE } from './worldData.js';
 import { createAutoRickshaw } from './car.js';
+import { buildGLBInstancedSet } from './modelLoader.js';
 
 // Merge static child meshes sharing the same material & shadow flags to slash draw calls
 export function batchStaticGroup(root, skipSet = new Set()) {
@@ -850,7 +851,7 @@ function buildAmerFort(mats, textures, flagMeshes, worldData) {
 }
 
 // 10. Dense Pink City Bazaar Haveli Blocks along Old City streets + Flora + Great Wall
-function buildCityBlocksAndNature(scene, worldData, mats, textures) {
+function buildCityBlocksAndNature(scene, worldData, mats, textures, models = null) {
   const { pinkMat, deepPinkMat, creamMat, trimMat, shopMat, jaliMat, amerPlain, brassMat } = mats;
   const salmonMat = pinkMat.clone();
   salmonMat.color.setHex(0xeba390);
@@ -1053,35 +1054,50 @@ function buildCityBlocksAndNature(scene, worldData, mats, textures) {
     [42, -315], [46, -355], [48, -395], [46, -435],
     [-32, 725], [32, 725], [0, 762], [-22, 756], [22, 756], // Jawahar Circle palms!
   ];
-  palmSpots.forEach(([x, z]) => {
-    if (!isClearForProp(x, z, 8.5)) return;
-    const y = worldData.getGroundHeight(x, z);
-    const tg = new THREE.Group();
-    tg.position.set(x, y - 0.3, z);
-    const h = 7.5 + (Math.abs(x * z) % 3);
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.34, h, 6), trunkMat);
-    trunk.position.y = h * 0.5;
-    tg.add(trunk);
-    for (let f = 0; f < 7; f++) {
-      const ang = (f / 7) * Math.PI * 2;
-      const frond = new THREE.Mesh(new THREE.ConeGeometry(0.75, 4.5, 4), palmMat);
-      frond.position.set(Math.cos(ang) * 1.5, h - 0.3, Math.sin(ang) * 1.5);
-      frond.rotation.z = -Math.cos(ang) * 1.15;
-      frond.rotation.x = Math.sin(ang) * 1.15;
-      tg.add(frond);
-    }
-    cityGroup.add(tg);
-  });
+  const validPalms = palmSpots
+    .filter(([x, z]) => isClearForProp(x, z, 8.5))
+    .map(([x, z], i) => ({
+      x,
+      y: worldData.getGroundHeight(x, z) - 0.15,
+      z,
+      s: 0.92 + ((Math.abs(x * z) % 5) * 0.08),
+      rotY: (i * 1.9) % (Math.PI * 2),
+    }));
+
+  if (models?.palm_curved || models?.palm_tall) {
+    const pA = validPalms.filter((_, i) => i % 2 === 0);
+    const pB = validPalms.filter((_, i) => i % 2 === 1);
+    if (models.palm_curved && pA.length) cityGroup.add(buildGLBInstancedSet(models.palm_curved, pA, { castShadow: true }));
+    if (models.palm_tall && pB.length) cityGroup.add(buildGLBInstancedSet(models.palm_tall, pB, { castShadow: true }));
+  } else {
+    validPalms.forEach(({ x, y, z }) => {
+      const tg = new THREE.Group();
+      tg.position.set(x, y - 0.15, z);
+      const h = 7.5 + (Math.abs(x * z) % 3);
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.34, h, 6), trunkMat);
+      trunk.position.y = h * 0.5;
+      tg.add(trunk);
+      for (let f = 0; f < 7; f++) {
+        const ang = (f / 7) * Math.PI * 2;
+        const frond = new THREE.Mesh(new THREE.ConeGeometry(0.75, 4.5, 4), palmMat);
+        frond.position.set(Math.cos(ang) * 1.5, h - 0.3, Math.sin(ang) * 1.5);
+        frond.rotation.z = -Math.cos(ang) * 1.15;
+        frond.rotation.x = Math.sin(ang) * 1.15;
+        tg.add(frond);
+      }
+      cityGroup.add(tg);
+    });
+  }
 
   // =========================================================================
   // DENSE INSTANCED ARAVALLI MOUNTAIN FOREST, GREEN BUSHES & ROCK BOULDERS!
-  // (Ultra-fast GPU instancing -> 1,000+ rich organic props at 60 FPS!)
+  // (Real CC0 .glb trees/acacias/bushes/rocks via GPU instancing!)
   // =========================================================================
   let seed = 4219;
   const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
 
   const treePositions = [];
-  for (let attempt = 0; attempt < 3200 && treePositions.length < 540; attempt++) {
+  for (let attempt = 0; attempt < 2000 && treePositions.length < 240; attempt++) {
     const tx = -540 + rand() * 1080;
     const tz = -960 + rand() * 1550;
     const ty = worldData.getGroundHeight(tx, tz, true);
@@ -1091,119 +1107,172 @@ function buildCityBlocksAndNature(scene, worldData, mats, textures) {
     if (n.y < 0.66) continue;
     if (!isClearForProp(tx, tz, 10.5)) continue;
     if (Math.abs(tx) < 200 && tz > -160 && tz < 320) continue;
-    treePositions.push({ x: tx, y: ty, z: tz, s: 0.95 + rand() * 1.15, rot: rand() * Math.PI * 2 });
+    treePositions.push({ x: tx, y: ty - 0.25, z: tz, s: 1.15 + rand() * 1.1, rotY: rand() * Math.PI * 2 });
   }
 
-  // Build Instanced Multi-Cluster Realistic Trees (trunk + 3 organic overlapping leafy crowns!)
-  const tCount = treePositions.length;
-  const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.28, 0.5, 4.8, 5), trunkMat, tCount);
-  const crownGeo = new THREE.IcosahedronGeometry(2.75, 0); // Crisp organic leafy cluster, ultra-fast!
-  const cMatA = new THREE.MeshStandardMaterial({ color: 0x245520, roughness: 0.88 });
-  const cMatB = new THREE.MeshStandardMaterial({ color: 0x356d2a, roughness: 0.86 });
-  const cMatC = new THREE.MeshStandardMaterial({ color: 0x4d8236, roughness: 0.85 });
-  const crownA = new THREE.InstancedMesh(crownGeo, cMatA, tCount);
-  const crownB = new THREE.InstancedMesh(crownGeo, cMatB, tCount);
-  const crownC = new THREE.InstancedMesh(crownGeo, cMatC, tCount);
-  crownA.receiveShadow = true;
+  if (models?.tree_oak || models?.tree_acacia) {
+    const oaks = [];
+    const acacias = [];
+    treePositions.forEach((tp, i) => {
+      if ((i % 2 === 0 && models.tree_oak) || !models.tree_acacia) oaks.push(tp);
+      else acacias.push(tp);
+    });
+    if (models.tree_oak && oaks.length) cityGroup.add(buildGLBInstancedSet(models.tree_oak, oaks, { castShadow: false }));
+    if (models.tree_acacia && acacias.length) cityGroup.add(buildGLBInstancedSet(models.tree_acacia, acacias, { castShadow: false }));
+  } else {
+    const tCount = treePositions.length;
+    const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.28, 0.5, 4.8, 5), trunkMat, tCount);
+    const crownGeo = new THREE.IcosahedronGeometry(2.75, 0);
+    const cMatA = new THREE.MeshStandardMaterial({ color: 0x245520, roughness: 0.88 });
+    const cMatB = new THREE.MeshStandardMaterial({ color: 0x356d2a, roughness: 0.86 });
+    const cMatC = new THREE.MeshStandardMaterial({ color: 0x4d8236, roughness: 0.85 });
+    const crownA = new THREE.InstancedMesh(crownGeo, cMatA, tCount);
+    const crownB = new THREE.InstancedMesh(crownGeo, cMatB, tCount);
+    const crownC = new THREE.InstancedMesh(crownGeo, cMatC, tCount);
+    crownA.receiveShadow = true;
 
-  const dummy = new THREE.Object3D();
-  treePositions.forEach((tp, i) => {
-    const s = tp.s;
-    dummy.position.set(tp.x, tp.y + 1.8 * s, tp.z);
-    dummy.rotation.set(0, tp.rot, (rand() - 0.5) * 0.08);
-    dummy.scale.set(s, s * 1.15, s);
-    dummy.updateMatrix();
-    trunkInst.setMatrixAt(i, dummy.matrix);
+    const dummy = new THREE.Object3D();
+    treePositions.forEach((tp, i) => {
+      const s = tp.s;
+      dummy.position.set(tp.x, tp.y + 1.8 * s, tp.z);
+      dummy.rotation.set(0, tp.rotY, (rand() - 0.5) * 0.08);
+      dummy.scale.set(s, s * 1.15, s);
+      dummy.updateMatrix();
+      trunkInst.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(tp.x, tp.y + 4.7 * s, tp.z);
-    dummy.rotation.set(rand() * 0.3, tp.rot, rand() * 0.3);
-    dummy.scale.set(s * 1.42, s * 0.8, s * 1.38);
-    dummy.updateMatrix();
-    crownA.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(tp.x, tp.y + 4.7 * s, tp.z);
+      dummy.rotation.set(rand() * 0.3, tp.rotY, rand() * 0.3);
+      dummy.scale.set(s * 1.42, s * 0.8, s * 1.38);
+      dummy.updateMatrix();
+      crownA.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(tp.x + Math.cos(tp.rot) * 1.35 * s, tp.y + 5.5 * s, tp.z + Math.sin(tp.rot) * 1.35 * s);
-    dummy.scale.set(s * 1.02, s * 0.74, s * 1.02);
-    dummy.updateMatrix();
-    crownB.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(tp.x + Math.cos(tp.rotY) * 1.35 * s, tp.y + 5.5 * s, tp.z + Math.sin(tp.rotY) * 1.35 * s);
+      dummy.scale.set(s * 1.02, s * 0.74, s * 1.02);
+      dummy.updateMatrix();
+      crownB.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(tp.x - Math.sin(tp.rot) * 0.95 * s, tp.y + 6.3 * s, tp.z + Math.cos(tp.rot) * 0.95 * s);
-    dummy.scale.set(s * 0.85, s * 0.7, s * 0.88);
-    dummy.updateMatrix();
-    crownC.setMatrixAt(i, dummy.matrix);
-  });
-  cityGroup.add(trunkInst, crownA, crownB, crownC);
+      dummy.position.set(tp.x - Math.sin(tp.rotY) * 0.95 * s, tp.y + 6.3 * s, tp.z + Math.cos(tp.rotY) * 0.95 * s);
+      dummy.scale.set(s * 0.85, s * 0.7, s * 0.88);
+      dummy.updateMatrix();
+      crownC.setMatrixAt(i, dummy.matrix);
+    });
+    cityGroup.add(trunkInst, crownA, crownB, crownC);
+  }
 
-  // Dense Green Wild Scrub Bushes across mountain slopes & valleys (680 instanced shrubs!)
+  // Dense Green Wild Flowering Scrub Bushes across mountain slopes & valleys (220 fuller instanced GLB shrubs!)
   const bushPositions = [];
-  for (let attempt = 0; attempt < 2800 && bushPositions.length < 680; attempt++) {
+  for (let attempt = 0; attempt < 1400 && bushPositions.length < 220; attempt++) {
     const bx = -540 + rand() * 1080;
     const bz = -960 + rand() * 1650;
     const by = worldData.getGroundHeight(bx, bz, true);
     if (by < 1.5 && bz > -180 && rand() > 0.2) continue;
     if (!isClearForProp(bx, bz, 6.8)) continue;
     if (Math.abs(bx) < 195 && bz > -155 && bz < 310) continue;
-    bushPositions.push({ x: bx, y: by, z: bz, s: 0.85 + rand() * 1.35, rot: rand() * Math.PI * 2 });
+    bushPositions.push({ x: bx, y: by - 0.15, z: bz, s: 1.15 + rand() * 1.15, rotY: rand() * Math.PI * 2 });
   }
-  const bushInst = new THREE.InstancedMesh(
-    new THREE.IcosahedronGeometry(1.65, 0),
-    new THREE.MeshStandardMaterial({ color: 0x2d5e24, roughness: 0.92 }),
-    bushPositions.length
-  );
-  bushPositions.forEach((bp, i) => {
-    dummy.position.set(bp.x, bp.y + 0.45 * bp.s, bp.z);
-    dummy.rotation.set(rand() * 0.4, bp.rot, rand() * 0.4);
-    dummy.scale.set(bp.s * 1.4, bp.s * 0.72, bp.s * 1.3);
-    dummy.updateMatrix();
-    bushInst.setMatrixAt(i, dummy.matrix);
-  });
-  cityGroup.add(bushInst);
+  if (models?.bush) {
+    cityGroup.add(buildGLBInstancedSet(models.bush, bushPositions, { castShadow: false }));
+  } else {
+    const dummy = new THREE.Object3D();
+    const bushInst = new THREE.InstancedMesh(
+      new THREE.IcosahedronGeometry(1.65, 0),
+      new THREE.MeshStandardMaterial({ color: 0x2d5e24, roughness: 0.92 }),
+      bushPositions.length
+    );
+    bushPositions.forEach((bp, i) => {
+      dummy.position.set(bp.x, bp.y + 0.45 * bp.s, bp.z);
+      dummy.rotation.set(rand() * 0.4, bp.rotY, rand() * 0.4);
+      dummy.scale.set(bp.s * 1.4, bp.s * 0.72, bp.s * 1.3);
+      dummy.updateMatrix();
+      bushInst.setMatrixAt(i, dummy.matrix);
+    });
+    cityGroup.add(bushInst);
+  }
 
-  // Angular Aravalli Sandstone Boulders & Rock Outcrops seated firmly on ledges (never stuck on sheer cliffs!)
+  // Angular Aravalli Sandstone/Mossy Boulders seated firmly on ledges (never stuck on sheer cliffs!)
   const rockPositions = [];
-  for (let attempt = 0; attempt < 900 && rockPositions.length < 110; attempt++) {
+  for (let attempt = 0; attempt < 650 && rockPositions.length < 70; attempt++) {
     const rx = -520 + rand() * 1040;
     const rz = -940 + rand() * 900;
     const ry = worldData.getGroundHeight(rx, rz, true);
     if (ry < 6.0) continue;
     if (worldData.getGroundNormal(rx, rz).y < 0.82) continue;
     if (!isClearForProp(rx, rz, 9.0)) continue;
-    rockPositions.push({ x: rx, y: ry, z: rz, s: 1.4 + rand() * 2.8, rot: rand() * Math.PI * 2 });
+    rockPositions.push({ x: rx, y: ry - 0.25, z: rz, s: 1.25 + rand() * 1.85, rotY: rand() * Math.PI * 2 });
   }
-  const rockInst = new THREE.InstancedMesh(
-    new THREE.DodecahedronGeometry(1.4, 0),
-    new THREE.MeshStandardMaterial({ color: 0x946e50, roughness: 0.95 }),
-    rockPositions.length
-  );
-  rockPositions.forEach((rp, i) => {
-    dummy.position.set(rp.x, rp.y + 0.15 * rp.s, rp.z);
-    dummy.rotation.set(rand() * 0.6, rp.rot, rand() * 0.6);
-    dummy.scale.set(rp.s * (0.95 + rand() * 0.55), rp.s * (0.48 + rand() * 0.35), rp.s * (0.9 + rand() * 0.5));
-    dummy.updateMatrix();
-    rockInst.setMatrixAt(i, dummy.matrix);
-  });
-  cityGroup.add(rockInst);
+  if (models?.rock) {
+    cityGroup.add(buildGLBInstancedSet(models.rock, rockPositions, { castShadow: false }));
+  } else {
+    const dummy = new THREE.Object3D();
+    const rockInst = new THREE.InstancedMesh(
+      new THREE.DodecahedronGeometry(1.4, 0),
+      new THREE.MeshStandardMaterial({ color: 0x946e50, roughness: 0.95 }),
+      rockPositions.length
+    );
+    rockPositions.forEach((rp, i) => {
+      dummy.position.set(rp.x, rp.y + 0.15 * rp.s, rp.z);
+      dummy.rotation.set(rand() * 0.6, rp.rotY, rand() * 0.6);
+      dummy.scale.set(rp.s * (0.95 + rand() * 0.55), rp.s * (0.48 + rand() * 0.35), rp.s * (0.9 + rand() * 0.5));
+      dummy.updateMatrix();
+      rockInst.setMatrixAt(i, dummy.matrix);
+    });
+    cityGroup.add(rockInst);
+  }
 
-  // Grounded Bougainvillea flowering planters (multi-tuft green foliage + magenta blossoms, zero floating eggs!)
-  [[-26, 196], [26, 196], [-228, -18], [-228, 18], [-22, 422], [22, 422]].forEach(([bx, bz]) => {
-    if (!isClearForProp(bx, bz, 6.5)) return;
-    const by = worldData.getGroundHeight(bx, bz);
-    const planter = new THREE.Group();
-    planter.position.set(bx, by, bz);
-    const pot = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.15, 0.7, 8), trimMat);
-    pot.position.y = 0.35;
-    planter.add(pot);
-    const leaf = new THREE.Mesh(new THREE.IcosahedronGeometry(1.15, 0), palmMat);
-    leaf.scale.set(1.15, 0.65, 1.15);
-    leaf.position.y = 1.05;
-    planter.add(leaf);
-    for (let k = 0; k < 3; k++) {
-      const ang = (k / 3) * Math.PI * 2;
-      const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(0.55, 0), bougMat);
-      puff.position.set(Math.cos(ang) * 0.65, 1.35 + (k % 2) * 0.18, Math.sin(ang) * 0.65);
-      planter.add(puff);
-    }
-    cityGroup.add(planter);
-  });
+  // Grounded Flowering Planters (real CC0 planter.glb around landmark plazas!)
+  const planterCoords = [[-26, 196], [26, 196], [-228, -18], [-228, 18], [-22, 422], [22, 422], [-18, 706], [18, 706]]
+    .filter(([bx, bz]) => isClearForProp(bx, bz, 6.5))
+    .map(([bx, bz], i) => ({ x: bx, y: worldData.getGroundHeight(bx, bz), z: bz, s: 1.0, rotY: i * 0.7 }));
+
+  if (models?.planter && planterCoords.length) {
+    cityGroup.add(buildGLBInstancedSet(models.planter, planterCoords, { castShadow: true }));
+  } else {
+    planterCoords.forEach(({ x: bx, y: by, z: bz }) => {
+      const planter = new THREE.Group();
+      planter.position.set(bx, by, bz);
+      const pot = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.15, 0.7, 8), trimMat);
+      pot.position.y = 0.35;
+      planter.add(pot);
+      const leaf = new THREE.Mesh(new THREE.IcosahedronGeometry(1.15, 0), palmMat);
+      leaf.scale.set(1.15, 0.65, 1.15);
+      leaf.position.y = 1.05;
+      planter.add(leaf);
+      for (let k = 0; k < 3; k++) {
+        const ang = (k / 3) * Math.PI * 2;
+        const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(0.55, 0), bougMat);
+        puff.position.set(Math.cos(ang) * 0.65, 1.35 + (k % 2) * 0.18, Math.sin(ang) * 0.65);
+        planter.add(puff);
+      }
+      cityGroup.add(planter);
+    });
+  }
+
+  // Plaza Benches (real CC0 bench.glb along Albert Hall, City Palace & Jawahar Circle!)
+  if (models?.bench) {
+    const benchCoords = [
+      [-18, 412, 0], [18, 412, 0], [-222, -10, Math.PI / 2], [-222, 10, Math.PI / 2],
+      [-16, 728, Math.PI / 4], [16, 728, -Math.PI / 4],
+    ]
+      .filter(([bx, bz]) => isClearForProp(bx, bz, 6.2))
+      .map(([bx, bz, rotY]) => ({ x: bx, y: worldData.getGroundHeight(bx, bz), z: bz, s: 1.0, rotY }));
+    if (benchCoords.length) cityGroup.add(buildGLBInstancedSet(models.bench, benchCoords, { castShadow: true }));
+  }
+
+  // Street Traffic Lights at major Pink City junctions (strictly clear of road asphalt & circles!)
+  if (models?.traffic_light) {
+    const tlCoords = [
+      [11, 11, 0], [-11, -11, Math.PI],
+      [193, 11, 0], [-193, -11, Math.PI],
+      [193, 221, 0], [-193, 221, Math.PI],
+      [11, 597, 0], [-11, 662, Math.PI],
+    ]
+      .filter(([tx, tz]) => {
+        const ri = worldData.getRoadInfo(tx, tz);
+        return ri.dist >= ri.halfW + 1.8 && !worldData.isInsideCircle(tx, tz, 2.0);
+      })
+      .map(([tx, tz, rotY]) => ({ x: tx, y: worldData.getGroundHeight(tx, tz), z: tz, s: 1.0, rotY }));
+    if (tlCoords.length) cityGroup.add(buildGLBInstancedSet(models.traffic_light, tlCoords, { castShadow: true }));
+  }
 
   batchStaticGroup(cityGroup);
   scene.add(cityGroup);
@@ -1389,7 +1458,7 @@ function buildWorldTradePark(textures) {
   return g;
 }
 
-export function buildAllJaipurPlaces(scene, worldData, textures) {
+export function buildAllJaipurPlaces(scene, worldData, textures, models = null) {
   const mats = {
     pinkMat: new THREE.MeshStandardMaterial({ map: textures.pinkStone, roughness: 0.82 }),
     deepPinkMat: new THREE.MeshStandardMaterial({ map: textures.deepTerracotta, roughness: 0.84 }),
@@ -1431,7 +1500,7 @@ export function buildAllJaipurPlaces(scene, worldData, textures) {
     scene.add(batchStaticGroup(grp, flagSkip));
   });
 
-  buildCityBlocksAndNature(scene, worldData, mats, textures);
+  buildCityBlocksAndNature(scene, worldData, mats, textures, models);
 
   // Subtle floating landmark beacons (only visible from afar on unvisited landmarks!)
   const beaconMat = new THREE.MeshBasicMaterial({
@@ -1450,10 +1519,11 @@ export function buildAllJaipurPlaces(scene, worldData, textures) {
     beacons[lm.id] = col;
   });
 
-  function updatePlaces(time, sunDir, waterTint) {
+  function updatePlaces(time, sunDir, waterTint, skyHorizon) {
     waterUniforms.uTime.value = time;
     if (sunDir) waterUniforms.uSunDir.value.copy(sunDir);
     if (waterTint !== undefined) waterUniforms.uColor.value.setHex(waterTint);
+    if (skyHorizon !== undefined) waterUniforms.uSkyColor.value.setHex(skyHorizon);
 
     flagMeshes.forEach((f, idx) => {
       f.rotation.y = Math.sin(time * 3.1 + idx * 1.4) * 0.18;

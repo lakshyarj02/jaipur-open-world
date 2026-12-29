@@ -5,7 +5,7 @@ import { METRO_Y } from './worldData.js';
 // with elevated concrete viaduct, twin rails, T-piers placed cleanly OFF roads,
 // realistic station canopies with pink-and-white signboards, glowing boarding pads,
 // and an animated 3-car rideable Pink-and-Silver Jaipur Metro Train!
-export function buildJaipurMetro(scene, worldData, textures) {
+export function buildJaipurMetro(scene, worldData, textures, models = null) {
   const group = new THREE.Group();
   const curve = worldData.metroCurve;
   const totalLen = worldData.metroLength;
@@ -249,51 +249,61 @@ export function buildJaipurMetro(scene, worldData, textures) {
     boardingMarkers.push({ ...st, padRing: ring, padX: st.boardX, padZ: st.boardZ + 4.2, padY: gY });
   });
 
-  // 4. Sleek 3-Car Animated Jaipur Metro Train (Silver + Iconic Pink Line Stripe + Tinted Windows!)
+  // 4. Sleek 3-Car Animated Jaipur Metro Train (real GLB aerodynamic train with Jaipur Pink Line accent, PBR fallback!)
   const trainCars = [];
   for (let c = 0; c < 3; c++) {
     const carGrp = new THREE.Group();
-    const len = 10.6;
-    const body = new THREE.Mesh(new THREE.BoxGeometry(2.95, 3.25, len), silverMat);
-    body.position.y = 1.95;
-    body.castShadow = true;
-    carGrp.add(body);
-
-    // Signature Jaipur Metro Pink ribbon along both sides + front mask
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(3.04, 0.58, len + 0.06), pinkAccentMat);
-    stripe.position.y = 1.45;
-    carGrp.add(stripe);
-
-    // Dark tinted passenger windows along both sides
-    [-1.49, 1.49].forEach((wx) => {
-      for (let w = -3; w <= 3; w += 2) {
-        const win = new THREE.Mesh(new THREE.PlaneGeometry(1.55, 1.25), glassMat);
-        win.position.set(wx, 2.45, w * 1.28);
-        win.rotation.y = wx > 0 ? Math.PI / 2 : -Math.PI / 2;
-        carGrp.add(win);
-      }
-    });
-
-    // Front/Rear aerodynamic windshield + LED headlight strip
-    if (c === 0 || c === 2) {
-      const noseZ = c === 0 ? len * 0.5 + 0.04 : -(len * 0.5 + 0.04);
-      const cab = new THREE.Mesh(new THREE.PlaneGeometry(2.35, 1.45), glassMat);
-      cab.position.set(0, 2.45, noseZ);
-      cab.rotation.y = c === 0 ? 0 : Math.PI;
-      carGrp.add(cab);
-
-      const led = new THREE.Mesh(
-        new THREE.BoxGeometry(2.1, 0.16, 0.08),
-        new THREE.MeshBasicMaterial({ color: c === 0 ? 0xfff5dc : 0xff3b30 })
+    if (models?.metro_train) {
+      const mClone = models.metro_train.root.clone(true);
+      // Tail car reverses nose so both ends are aerodynamic
+      if (c === 2) mClone.rotation.y = Math.PI;
+      carGrp.add(mClone);
+      // Subtle Jaipur Pink Line side marker ribbon along upper skirt
+      const badge = new THREE.Mesh(
+        new THREE.BoxGeometry(models.metro_train.size.x * 1.02, 0.24, models.metro_train.size.z * 0.62),
+        pinkAccentMat
       );
-      led.position.set(0, 0.95, noseZ);
-      carGrp.add(led);
-    }
+      badge.position.set(0, models.metro_train.size.y * 0.34, c === 0 ? -0.6 : (c === 2 ? 0.6 : 0));
+      carGrp.add(badge);
+    } else {
+      const len = 10.6;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(2.95, 3.25, len), silverMat);
+      body.position.y = 1.95;
+      body.castShadow = true;
+      carGrp.add(body);
 
-    // Bogies / undercarriage
-    const under = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.45, len - 1.2), darkConcrete);
-    under.position.y = 0.28;
-    carGrp.add(under);
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(3.04, 0.58, len + 0.06), pinkAccentMat);
+      stripe.position.y = 1.45;
+      carGrp.add(stripe);
+
+      [-1.49, 1.49].forEach((wx) => {
+        for (let w = -3; w <= 3; w += 2) {
+          const win = new THREE.Mesh(new THREE.PlaneGeometry(1.55, 1.25), glassMat);
+          win.position.set(wx, 2.45, w * 1.28);
+          win.rotation.y = wx > 0 ? Math.PI / 2 : -Math.PI / 2;
+          carGrp.add(win);
+        }
+      });
+
+      if (c === 0 || c === 2) {
+        const noseZ = c === 0 ? len * 0.5 + 0.04 : -(len * 0.5 + 0.04);
+        const cab = new THREE.Mesh(new THREE.PlaneGeometry(2.35, 1.45), glassMat);
+        cab.position.set(0, 2.45, noseZ);
+        cab.rotation.y = c === 0 ? 0 : Math.PI;
+        carGrp.add(cab);
+
+        const led = new THREE.Mesh(
+          new THREE.BoxGeometry(2.1, 0.16, 0.08),
+          new THREE.MeshBasicMaterial({ color: c === 0 ? 0xfff5dc : 0xff3b30 })
+        );
+        led.position.set(0, 0.95, noseZ);
+        carGrp.add(led);
+      }
+
+      const under = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.45, len - 1.2), darkConcrete);
+      under.position.y = 0.28;
+      carGrp.add(under);
+    }
 
     group.add(carGrp);
     trainCars.push(carGrp);

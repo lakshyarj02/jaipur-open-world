@@ -9,6 +9,7 @@ import { createSupercar, createAutoRickshaw, LIVERIES } from './car.js';
 import { ParticleSystem } from './particles.js';
 import { SoundEngine } from './audio.js';
 import { createPlayerState, stepFreeRoamCar, stepTraffic } from './physics.js';
+import { loadAllModels, buildGLBPlayerCar, buildGLBTrafficVehicle } from './modelLoader.js';
 
 export class JaipurOpenWorldEngine {
   constructor(canvas, minimapCanvas, worldMapCanvas, callbacks) {
@@ -68,30 +69,36 @@ export class JaipurOpenWorldEngine {
   }
 
   async initWorld(onProgress) {
-    onProgress?.(16);
+    onProgress?.(10);
     await tick();
 
     this.textures = createTextures();
-    onProgress?.(32);
+    onProgress?.(22);
+    await tick();
+
+    this.models = await loadAllModels((frac) => {
+      onProgress?.(22 + Math.round(frac * 28));
+    });
+    onProgress?.(50);
     await tick();
 
     this.sky = createSkySystem(this.scene, this.renderer);
-    onProgress?.(46);
+    onProgress?.(60);
     await tick();
 
     this.worldData = createWorldData();
     this.roadSystem = buildRoadNetworkAndTerrain(this.scene, this.worldData, this.textures);
-    onProgress?.(66);
+    onProgress?.(72);
     await tick();
 
-    this.places = buildAllJaipurPlaces(this.scene, this.worldData, this.textures);
+    this.places = buildAllJaipurPlaces(this.scene, this.worldData, this.textures, this.models);
     this.places.setBeaconVisited('hawa_mahal');
-    onProgress?.(80);
+    onProgress?.(84);
     await tick();
 
-    this.metro = buildJaipurMetro(this.scene, this.worldData, this.textures);
+    this.metro = buildJaipurMetro(this.scene, this.worldData, this.textures, this.models);
     this.particles = new ParticleSystem(this.scene, 360);
-    onProgress?.(90);
+    onProgress?.(92);
     await tick();
 
     this.spawnPlayer();
@@ -108,7 +115,9 @@ export class JaipurOpenWorldEngine {
     const startLm = this.worldData.landmarks[0];
     this.player = createPlayerState(startLm.spawn, LIVERIES[this.selectedLiveryIdx]);
     if (this.playerMesh) this.scene.remove(this.playerMesh.root);
-    this.playerMesh = createSupercar(this.player.livery, this.textures);
+    this.playerMesh = this.models?.player_sport
+      ? buildGLBPlayerCar(this.models.player_sport, this.player.livery)
+      : createSupercar(this.player.livery, this.textures);
     this.playerMesh.root.position.copy(this.player.pos);
     this.playerMesh.root.rotation.y = this.player.heading;
     this.scene.add(this.playerMesh.root);
@@ -117,30 +126,42 @@ export class JaipurOpenWorldEngine {
 
   spawnTraffic() {
     const routes = [
-      { id: 'heritage_north',  s: 120, dir: 1,  speed: 14, isAuto: false },
-      { id: 'heritage_mid',    s: 80,  dir: 1,  speed: 11, isAuto: true },
-      { id: 'heritage_south',  s: 80,  dir: -1, speed: 11, isAuto: true },
-      { id: 'royal_axis',      s: 90,  dir: 1,  speed: 11, isAuto: true },
-      { id: 'south_axis',      s: 120, dir: -1, speed: 12, isAuto: true },
-      { id: 'jln_marg_south',  s: 45,  dir: 1,  speed: 14, isAuto: false },
-      { id: 'wtp_road',        s: 60,  dir: -1, speed: 13, isAuto: false },
-      { id: 'mansarovar_road', s: 110, dir: 1,  speed: 12, isAuto: true },
-      { id: 'nahargarh_ghat',  s: 210, dir: 1,  speed: 13, isAuto: false },
-      { id: 'ridge_skyway',    s: 240, dir: -1, speed: 14, isAuto: false },
+      { id: 'heritage_north',  s: 120, dir: 1,  speed: 14, kind: 'suv' },
+      { id: 'heritage_mid',    s: 80,  dir: 1,  speed: 11, kind: 'taxi' },
+      { id: 'heritage_south',  s: 80,  dir: -1, speed: 11, kind: 'auto' },
+      { id: 'royal_axis',      s: 90,  dir: 1,  speed: 12, kind: 'hatch' },
+      { id: 'south_axis',      s: 120, dir: -1, speed: 11, kind: 'bus' },
+      { id: 'jln_marg_south',  s: 45,  dir: 1,  speed: 14, kind: 'suv' },
+      { id: 'wtp_road',        s: 60,  dir: -1, speed: 13, kind: 'taxi' },
+      { id: 'mansarovar_road', s: 110, dir: 1,  speed: 12, kind: 'auto' },
+      { id: 'nahargarh_ghat',  s: 210, dir: 1,  speed: 13, kind: 'hatch' },
+      { id: 'ridge_skyway',    s: 240, dir: -1, speed: 14, kind: 'suv' },
     ];
+    const tints = [0xd64545, 0x2d7dd2, 0xf2f4f7, 0xe89d24, 0x1e8f7b, 0x6b7280];
     routes.forEach((cfg, idx) => {
       const road = this.worldData.roads.find((r) => r.id === cfg.id);
       if (!road || road.length < 30) return;
-      const mesh = cfg.isAuto
-        ? createAutoRickshaw()
-        : createSupercar(LIVERIES[(idx + 1) % LIVERIES.length], this.textures).root;
+      let mesh = null;
+      if (cfg.kind === 'auto') {
+        mesh = createAutoRickshaw();
+      } else if (cfg.kind === 'hatch' && this.models?.traffic_hatch) {
+        mesh = buildGLBTrafficVehicle(this.models.traffic_hatch, tints[idx % tints.length]);
+      } else if (cfg.kind === 'suv' && this.models?.traffic_suv) {
+        mesh = buildGLBTrafficVehicle(this.models.traffic_suv, tints[(idx + 2) % tints.length]);
+      } else if (cfg.kind === 'taxi' && this.models?.traffic_taxi) {
+        mesh = buildGLBTrafficVehicle(this.models.traffic_taxi, null);
+      } else if (cfg.kind === 'bus' && this.models?.traffic_bus) {
+        mesh = buildGLBTrafficVehicle(this.models.traffic_bus, null);
+      } else {
+        mesh = createSupercar(LIVERIES[(idx + 1) % LIVERIES.length], this.textures).root;
+      }
       this.scene.add(mesh);
       this.traffic.push({
         road,
         s: Math.max(12, Math.min(road.length - 12, cfg.s)),
         dir: cfg.dir,
         speed: cfg.speed,
-        isAuto: cfg.isAuto,
+        isAuto: cfg.kind === 'auto',
         mesh,
       });
     });
@@ -251,7 +272,8 @@ export class JaipurOpenWorldEngine {
     this.timePreset = name;
     const p = this.sky.applyPreset(name);
     this.currentWaterTint = p.waterTint;
-    this.places.updatePlaces(this.elapsed, this.sky.getSunDir(), this.currentWaterTint);
+    this.currentSkyHorizon = p.horizon;
+    this.places.updatePlaces(this.elapsed, this.sky.getSunDir(), this.currentWaterTint, this.currentSkyHorizon);
   }
 
   resetCar() {
@@ -389,7 +411,7 @@ export class JaipurOpenWorldEngine {
   };
 
   update(dt) {
-    this.places.updatePlaces(this.elapsed, this.sky.getSunDir(), this.currentWaterTint);
+    this.places.updatePlaces(this.elapsed, this.sky.getSunDir(), this.currentWaterTint, this.currentSkyHorizon);
     this.places.updateBeacons(this.player.pos);
     this.roadSystem.updateGems(this.elapsed);
 
