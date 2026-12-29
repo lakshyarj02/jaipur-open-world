@@ -578,7 +578,7 @@ function buildJalMahalAndLake(mats) {
 function buildNahargarhFort(mats, flagMeshes) {
   const g = new THREE.Group();
   const { amerMat, amerPlain, creamMat, trimMat, jaliMat, brassMat, flagMat } = mats;
-  g.position.set(-318, 54, -445);
+  g.position.set(-328, 54, -460);
   g.rotation.y = 0.55;
 
   // Massive hilltop battered rampart foundation
@@ -863,7 +863,19 @@ function buildCityBlocksAndNature(scene, worldData, mats) {
     cityGroup.add(b);
   });
 
-  // Parked authentic Jaipur auto-rickshaws along bazaar curbs
+  // Universal strict prop clearance guard (ZERO trees/palms/bushes/rickshaws ever on ANY road!)
+  function isClearForProp(x, z, extra = 7.5) {
+    const ri = worldData.getRoadInfo(x, z);
+    if (ri.dist < ri.halfW + extra) return false;
+    if (worldData.isInsideCircle(x, z, 6)) return false;
+    if (worldData.isInsideJunction(x, z, 6)) return false;
+    for (const st of worldData.metroStations) {
+      if (Math.hypot(x - st.boardX, z - st.boardZ) < 12) return false;
+    }
+    return true;
+  }
+
+  // Parked authentic Jaipur auto-rickshaws safely outside road curbs
   const rickSpots = [
     [11, -38, Math.PI],
     [-11, 88, 0],
@@ -873,30 +885,31 @@ function buildCityBlocksAndNature(scene, worldData, mats) {
     [48, 221, Math.PI / 2],
   ];
   rickSpots.forEach(([x, z, rot]) => {
+    if (!isClearForProp(x, z, 2.5)) return;
     const r = createAutoRickshaw();
     r.position.set(x, 0.14, z);
     r.rotation.y = rot;
     cityGroup.add(r);
   });
 
-  // Great Wall of Amer–Jaigarh connecting Nahargarh -> Jaigarh -> Amer along the northern ridge crest!
+  // Great Wall of Amer–Jaigarh placed cleanly ALONG the far outer ridge crest (>= 45m clear of ALL roads!)
   const wallPts = [
-    new THREE.Vector3(-290, 56, -460),
-    new THREE.Vector3(-190, 66, -630),
-    new THREE.Vector3(-75,  72, -715),
-    new THREE.Vector3(35,   74, -790),
-    new THREE.Vector3(165,  64, -775),
-    new THREE.Vector3(250,  52, -760),
+    new THREE.Vector3(-345, 58, -510),
+    new THREE.Vector3(-255, 68, -685),
+    new THREE.Vector3(-120, 74, -790),
+    new THREE.Vector3(35,   76, -845),
+    new THREE.Vector3(175,  66, -825),
+    new THREE.Vector3(270,  54, -810),
   ];
   for (let i = 0; i < wallPts.length - 1; i++) {
     const a = wallPts[i];
     const bb = wallPts[i + 1];
-    const seg = new THREE.Mesh(new THREE.BoxGeometry(5.5, 18, a.distanceTo(bb)), amerPlain);
+    const seg = new THREE.Mesh(new THREE.BoxGeometry(5.5, 22, a.distanceTo(bb)), amerPlain);
     seg.position.lerpVectors(a, bb, 0.5);
     seg.lookAt(bb);
     cityGroup.add(seg);
 
-    const bastion = new THREE.Mesh(new THREE.CylinderGeometry(5.2, 6.2, 24, 8), amerPlain);
+    const bastion = new THREE.Mesh(new THREE.CylinderGeometry(5.2, 6.2, 28, 8), amerPlain);
     bastion.position.copy(a);
     cityGroup.add(bastion);
   }
@@ -911,17 +924,18 @@ function buildCityBlocksAndNature(scene, worldData, mats) {
     // Ram Niwas Garden palms framing Albert Hall
     [-56, 415, true], [-46, 438, true], [56, 415, true], [46, 438, true],
     [-36, 410, true], [36, 410, true], [-68, 448, true], [68, 448, true],
-    // Jal Mahal lakeside promenade palms
-    [52, -295, true], [56, -340, true], [58, -385, true], [56, -430, true],
-    // Aravalli hills Khejri trees
-    [-110, -230, false], [-145, -280, false], [-245, -295, false], [-290, -335, false],
-    [-350, -395, false], [-260, -495, false], [-210, -560, false], [-130, -640, false],
-    [110, -530, false], [135, -610, false], [190, -635, false], [215, -695, false],
-    [10, -640, false], [-40, -610, false], [95, -680, false], [140, -720, false],
+    // Jal Mahal lakeside promenade palms (safely behind west curb!)
+    [42, -315, true], [46, -355, true], [48, -395, true], [46, -435, true],
+    // Aravalli hills Khejri trees (strictly clear of ALL mountain roads!)
+    [-110, -235, false], [-145, -295, false], [-245, -315, false], [-290, -345, false],
+    [-395, -405, false], [-295, -530, false], [-220, -610, false], [-130, -700, false],
+    [135, -515, false], [175, -545, false], [210, -590, false], [295, -625, false],
+    [10, -635, false], [-40, -605, false], [95, -650, false], [160, -745, false],
   ];
 
   treeSpots.forEach(([x, z, isPalm]) => {
     if (worldData.isNearLakeWater(x, z)) return;
+    if (!isClearForProp(x, z, 9.0)) return;
     const y = worldData.getGroundHeight(x, z);
     const tg = new THREE.Group();
     tg.position.set(x, y - 0.3, z);
@@ -953,8 +967,9 @@ function buildCityBlocksAndNature(scene, worldData, mats) {
     cityGroup.add(tg);
   });
 
-  // Bougainvillea magenta flower accents around landmark plazas
-  [[-16, -2], [16, -2], [-22, 196], [22, 196], [-186, -14], [-186, 14], [-22, 422], [22, 422]].forEach(([bx, bz]) => {
+  // Bougainvillea magenta flower accents around landmark plazas (never on asphalt!)
+  [[-16, -16], [16, -16], [-26, 196], [26, 196], [-198, -18], [-198, 18], [-22, 422], [22, 422]].forEach(([bx, bz]) => {
+    if (!isClearForProp(bx, bz, 6.0)) return;
     const by = worldData.getGroundHeight(bx, bz);
     const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(1.3, 0), bougMat);
     bush.scale.set(1.3, 0.72, 1.1);

@@ -29,6 +29,7 @@ export const JUNCTIONS = [
   { cx: 182,  cz: -165, r: 12.0, y: 0.0 },   // North East Connector
   { cx: 0,    cz: 585,  r: 13.5, y: 0.0 },   // JLN Marg South Merge
   { cx: 0,    cz: 650,  r: 12.8, y: 0.0 },   // WTP Branch Junction
+  { cx: 268,  cz: -725, r: 13.5, y: 40.0 },  // Amer Fort Suraj Pol Y-Junction!
 ];
 
 // 10 Iconic Discoverable Jaipur Landmarks (Hawa Mahal -> Patrika Gate -> World Trade Park -> Amer Fort!)
@@ -124,9 +125,9 @@ export const LANDMARKS = [
     tag: 'HILLTOP FORT',
     color: '#c9884f',
     x: -310, y: 54, z: -430,
-    spawn: { x: -272, y: 54, z: -395, heading: Math.PI * 0.72 },
+    spawn: { x: -298, y: 54, z: -412, heading: Math.PI + 0.56 },
     discoverR: 60,
-    plaza: { cx: -308, cz: -430, rx: 56, rz: 52, y: 54 },
+    plaza: { cx: -322, cz: -468, rx: 42, rz: 28, y: 54 },
     desc: 'Aravalli pahadi ki choti par sthit Nahargarh kila — yahan se pure Pink City ka sunset panorama dikhta hai.',
   },
   {
@@ -138,7 +139,7 @@ export const LANDMARKS = [
     x: 45, y: 66, z: -760,
     spawn: { x: 45, y: 66, z: -726, heading: Math.PI },
     discoverR: 58,
-    plaza: { cx: 45, cz: -762, rx: 56, rz: 54, y: 66 },
+    plaza: { cx: 45, cz: -778, rx: 42, rz: 30, y: 66 },
     desc: 'Amer se upar Aravalli ridge par bana ajey kila, jahan vishv ki sabse badi pahiye wali top "Jaivana" maujood hai.',
   },
   {
@@ -150,7 +151,7 @@ export const LANDMARKS = [
     x: 270, y: 40, z: -745,
     spawn: { x: 256, y: 40, z: -692, heading: Math.PI - 0.16 },
     discoverR: 66,
-    plaza: { cx: 272, cz: -755, rx: 64, rz: 70, y: 40 },
+    plaza: { cx: 276, cz: -778, rx: 48, rz: 34, y: 40 },
     desc: 'Honey-yellow sandstone se bana iconic Amber Fort — Suraj Pol, Ganesh Pol aur chamatkari Sheesh Mahal ke liye prasiddh.',
   },
 ];
@@ -381,8 +382,8 @@ export const ROAD_DEFS = [
       [-172, 60.0, -610],
       [-76,  64.0, -675],
       [42,   66.0, -722],
-      [152,  58.0, -695],
-      [225,  46.0, -680],
+      [148,  56.0, -700],
+      [212,  43.0, -688],
       [268,  40.0, -725],
     ],
   },
@@ -436,8 +437,13 @@ export function createWorldData() {
       const yaw = Math.atan2(tangent.x, tangent.z);
       const sp = { t, s: t * len, pos, tangent, flatFwd, right, normal, yaw, halfW: def.width * 0.5, id: def.id };
       samples.push(sp);
-      if (i % 2 === 0 || i === count) {
-        allSamples.push({ x: pos.x, y: pos.y, z: pos.z, halfW: def.width * 0.5, id: def.id });
+      if (i > 0) {
+        const prev = samples[i - 1].pos;
+        allSamples.push({
+          x: pos.x, y: pos.y, z: pos.z,
+          px: prev.x, py: prev.y, pz: prev.z,
+          halfW: def.width * 0.5, id: def.id,
+        });
       }
     }
     roads.push({ ...def, curve, length: len, samples });
@@ -477,13 +483,13 @@ export function createWorldData() {
     };
   });
 
-  // Fast grid bucket for road height & overlap queries
+  // Fast grid bucket for exact road-segment height & overlap queries
   const CELL = 40;
   const buckets = new Map();
   const key = (cx, cz) => `${cx},${cz}`;
   for (const sp of allSamples) {
-    const cx = Math.floor(sp.x / CELL);
-    const cz = Math.floor(sp.z / CELL);
+    const cx = Math.floor(((sp.x + sp.px) * 0.5) / CELL);
+    const cz = Math.floor(((sp.z + sp.pz) * 0.5) / CELL);
     for (let dx = -1; dx <= 1; dx++) {
       for (let dz = -1; dz <= 1; dz++) {
         const k = key(cx + dx, cz + dz);
@@ -499,19 +505,32 @@ export function createWorldData() {
     const list = buckets.get(key(cx, cz));
     if (!list) return { dist: Infinity, y: 0, halfW: 6, id: null };
     let bestD2 = Infinity;
-    let best = null;
+    let bestY = 0;
+    let bestHW = 6;
+    let bestId = null;
     for (let i = 0; i < list.length; i++) {
       const s = list[i];
       if (excludeRoadId && s.id === excludeRoadId) continue;
-      const dx = x - s.x;
-      const dz = z - s.z;
+      // Exact closest point on XZ line segment (prev -> cur) for continuous slope interpolation!
+      const vx = s.x - s.px;
+      const vz = s.z - s.pz;
+      const len2 = vx * vx + vz * vz;
+      let u = len2 > 1e-6 ? ((x - s.px) * vx + (z - s.pz) * vz) / len2 : 1;
+      if (u < 0) u = 0;
+      else if (u > 1) u = 1;
+      const qx = s.px + vx * u;
+      const qz = s.pz + vz * u;
+      const dx = x - qx;
+      const dz = z - qz;
       const d2 = dx * dx + dz * dz;
       if (d2 < bestD2) {
         bestD2 = d2;
-        best = s;
+        bestY = s.py + (s.y - s.py) * u;
+        bestHW = s.halfW;
+        bestId = s.id;
       }
     }
-    return best ? { dist: Math.sqrt(bestD2), y: best.y, halfW: best.halfW, id: best.id } : { dist: Infinity, y: 0, halfW: 6, id: null };
+    return bestId ? { dist: Math.sqrt(bestD2), y: bestY, halfW: bestHW, id: bestId } : { dist: Infinity, y: 0, halfW: 6, id: null };
   }
 
   function isInsideCircle(x, z, margin = 0) {
@@ -577,25 +596,39 @@ export function createWorldData() {
     const ri = getRoadInfo(x, z);
     const pi = getPlazaInfo(x, z);
 
+    // Blend onto landmark plazas first
     if (pi.blend > 0) {
-      const targetY = forTerrain ? pi.y - 0.18 : pi.y;
+      const targetY = forTerrain ? pi.y - 0.35 : pi.y;
       h = THREE.MathUtils.lerp(h, targetY, pi.blend);
     }
 
-    if (ri.dist < ri.halfW + 26) {
-      const rb = 1.0 - THREE.MathUtils.smoothstep(ri.dist, ri.halfW + (forTerrain ? 3.5 : 1.0), ri.halfW + 26);
-      const targetY = forTerrain ? ri.y - 0.28 : ri.y;
-      if (ri.dist <= ri.halfW + 1.5 && !forTerrain) {
+    // ROADS ALWAYS WIN cleanly! Drop terrain well underneath entire road + shoulder corridor!
+    if (forTerrain) {
+      if (x > 240 && x < 285 && z < -690 && z > -745) {
+        return 36.2;
+      }
+      if (ri.dist < ri.halfW + 8.5) {
+        return ri.y - 1.45;
+      }
+      if (ri.dist < ri.halfW + 38) {
+        const rb = 1.0 - THREE.MathUtils.smoothstep(ri.dist, ri.halfW + 8.5, ri.halfW + 38);
+        h = THREE.MathUtils.lerp(h, ri.y - 1.45, rb);
+      }
+    } else {
+      if (ri.dist <= ri.halfW + 2.0) {
         return ri.y;
       }
-      h = THREE.MathUtils.lerp(h, targetY, rb);
+      if (ri.dist < ri.halfW + 26) {
+        const rb = 1.0 - THREE.MathUtils.smoothstep(ri.dist, ri.halfW + 2.0, ri.halfW + 26);
+        h = THREE.MathUtils.lerp(h, ri.y, rb);
+      }
     }
 
-    // Flatten strictly for circles & junctions
-    const jc = isInsideJunction(x, z, 4);
-    if (jc) return forTerrain ? jc.y - 0.28 : jc.y;
-    const cc = isInsideCircle(x, z, 4);
-    if (cc) return forTerrain ? cc.y - 0.28 : cc.y;
+    // Flatten strictly for circles & junctions (min safety margin!)
+    const jc = isInsideJunction(x, z, 6);
+    if (jc) return forTerrain ? jc.y - 1.5 : jc.y;
+    const cc = isInsideCircle(x, z, 5);
+    if (cc) return forTerrain ? cc.y - 1.5 : cc.y;
 
     // Strictly carve Man Sagar Lake basin deep below WATER_Y (keeps causeway x <= 90 intact!)
     if (forTerrain && x > 90) {

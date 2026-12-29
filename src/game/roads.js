@@ -124,13 +124,20 @@ export function buildRoadNetworkAndTerrain(scene, worldData, textures) {
       if (rightSw) scene.add(rightSw);
     }
 
-    // Embankment retaining slopes on mountain climbs & lakeside causeway
+    // Embankment retaining slopes tucked cleanly UNDER outer curb edge on mountain climbs & lake causeway!
     const needsEmbank = road.id === 'heritage_north' || road.id === 'nahargarh_ghat' || road.id === 'ridge_skyway';
     if (needsEmbank) {
-      const le = buildMaskedRibbon(road.samples, -(hw + cw + 12), -(hw + cw + 0.6), -14, 0.02, 1, 16, embankMat, makeEdgeSkip(-1, hw + cw + 2));
-      const re = buildMaskedRibbon(road.samples, hw + cw + 0.6, hw + cw + 12, 0.02, -14, 1, 16, embankMat, makeEdgeSkip(1, hw + cw + 2));
+      const le = buildMaskedRibbon(road.samples, -(hw + cw + 5.8), -(hw + cw - 0.1), -8.5, -0.06, 1, 14, embankMat, makeEdgeSkip(-1, hw + cw + 1.6));
+      const re = buildMaskedRibbon(road.samples, hw + cw - 0.1, hw + cw + 5.8, -0.06, -8.5, 1, 14, embankMat, makeEdgeSkip(1, hw + cw + 1.6));
       if (le) scene.add(le);
       if (re) scene.add(re);
+
+      // Subtle low sandstone safety shoulder edge along mountain drops (clean solid road finish!)
+      const edgeWallMat = new THREE.MeshStandardMaterial({ map: textures.amerStonePlain, color: 0xba8d68, roughness: 0.88 });
+      const lw = buildMaskedRibbon(road.samples, -(hw + cw + 0.55), -(hw + cw + 0.05), 0.42, 0.42, 0.5, 8, edgeWallMat, makeEdgeSkip(-1, hw + cw + 0.4));
+      const rw = buildMaskedRibbon(road.samples, hw + cw + 0.05, hw + cw + 0.55, 0.42, 0.42, 0.5, 8, edgeWallMat, makeEdgeSkip(1, hw + cw + 0.4));
+      if (lw) scene.add(lw);
+      if (rw) scene.add(rw);
     }
 
     // Heritage streetlamps placed strictly clear of ALL circles, junctions, roads, and gates!
@@ -138,13 +145,13 @@ export function buildRoadNetworkAndTerrain(scene, worldData, textures) {
     for (let i = 4; i < road.samples.length - 4; i += step) {
       const sp = road.samples[i];
       for (const side of [-1, 1]) {
-        const lp = sp.pos.clone().addScaledVector(sp.right, side * (hw + cw + 1.1));
+        const lp = sp.pos.clone().addScaledVector(sp.right, side * (hw + cw + 1.25));
         if (worldData.isInsideCircle(lp.x, lp.z, 3.5)) continue;
         if (worldData.isInsideJunction(lp.x, lp.z, 4.0)) continue;
         const other = worldData.getRoadInfo(lp.x, lp.z, road.id);
-        if (other.dist < other.halfW + 3.0) continue;
+        if (other.dist < other.halfW + 3.4) continue;
         // Clear gates & fort plazas
-        if (Math.hypot(lp.x - 22, lp.z + 245) < 22) continue;   // Jorawar Gate
+        if (Math.hypot(lp.x - 22, lp.z + 245) < 24) continue;   // Jorawar Gate
         if (Math.hypot(lp.x - 0, lp.z - 720) < 48) continue;    // Patrika Gate
         if (Math.hypot(lp.x - 45, lp.z + 760) < 44) continue;   // Jaigarh
         if (Math.hypot(lp.x - 270, lp.z + 738) < 44) continue;  // Amer Fort
@@ -190,13 +197,11 @@ export function buildRoadNetworkAndTerrain(scene, worldData, textures) {
     ring.receiveShadow = true;
     scene.add(ring);
 
-    // Subtle crisp circular inner curb ring
     const innerCurb = new THREE.Mesh(new THREE.TorusGeometry(c.innerR, 0.35, 6, 48), ringCurbMat);
     innerCurb.rotation.x = Math.PI / 2;
     innerCurb.position.set(c.cx, c.y + 0.25, c.cz);
     scene.add(innerCurb);
 
-    // Green garden island inside Albert Hall & Jawahar circles
     if (c.id === 'albert_circle' || c.id === 'jawahar_circle') {
       const grass = new THREE.Mesh(new THREE.CircleGeometry(c.innerR - 0.1, 40), lawnMat);
       grass.rotation.x = -Math.PI / 2;
@@ -206,7 +211,7 @@ export function buildRoadNetworkAndTerrain(scene, worldData, textures) {
     }
   });
 
-  // Subtle paved sandstone courtyard plazas under major landmarks
+  // Paved courtyard plazas kept STRICTLY clear of sloping approach roads (dropped safely below road level!)
   const plazaStoneMat = new THREE.MeshStandardMaterial({
     map: textures.sidewalk,
     color: 0xdba994,
@@ -224,19 +229,19 @@ export function buildRoadNetworkAndTerrain(scene, worldData, textures) {
     const mat = lm.id === 'albert_hall' ? lawnMat : (lm.id === 'wtp' ? wtpPlazaMat : plazaStoneMat);
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(pl.rx * 1.9, pl.rz * 1.9), mat);
     mesh.rotation.x = -Math.PI / 2;
-    mesh.position.set(pl.cx, pl.y - 0.02, pl.cz);
+    mesh.position.set(pl.cx, pl.y - 0.18, pl.cz);
     mesh.receiveShadow = true;
     scene.add(mesh);
   });
 
-  // Unified Continuous Open-World Aravalli Terrain Heightfield
+  // High-resolution Continuous Open-World Aravalli Terrain Heightfield
   const b = worldData.bounds;
   const sizeX = b.maxX - b.minX + 540;
   const sizeZ = b.maxZ - b.minZ + 540;
   const cx = (b.minX + b.maxX) * 0.5;
   const cz = (b.minZ + b.maxZ) * 0.5;
 
-  const tGeo = new THREE.PlaneGeometry(sizeX, sizeZ, 150, 180);
+  const tGeo = new THREE.PlaneGeometry(sizeX, sizeZ, 220, 260);
   tGeo.rotateX(-Math.PI / 2);
   tGeo.translate(cx, 0, cz);
 
