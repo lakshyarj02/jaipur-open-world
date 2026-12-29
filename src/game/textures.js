@@ -1,4 +1,12 @@
 import * as THREE from 'three';
+import {
+  createPaintedMetalRustPBR,
+  createSteelRailsPBR,
+  createGravelPBR,
+  createAsphaltPBR,
+  createGrassPBR,
+  createWeatheredConcretePBR,
+} from './pbrTextures.js';
 
 function makeCanvas(w, h) {
   const c = document.createElement('canvas');
@@ -553,10 +561,47 @@ export function createTextures() {
     return configureTex(c, 1, 1, false);
   })();
 
+  // 16. Seamless Single-Heightfield PBR Material Sets (color=sRGB, normal/roughness/metalness=linear)
+  const pbr = {
+    paintedMetalSilver: createPaintedMetalRustPBR({
+      size: 256,
+      baseColor: [0.80, 0.83, 0.86],
+      baseRough: 0.27,
+      baseMetal: 0.65,
+      rustAmount: 0.64,
+      lowerRust: true,
+      seed: 101,
+    }),
+    paintedMetalPink: createPaintedMetalRustPBR({
+      size: 256,
+      baseColor: [0.84, 0.24, 0.48],
+      baseRough: 0.34,
+      baseMetal: 0.36,
+      rustAmount: 0.38,
+      lowerRust: false,
+      seed: 151,
+    }),
+    steelRails: createSteelRailsPBR({ size: 256, repeatX: 28, repeatY: 1, seed: 202 }),
+    gravel: createGravelPBR({ size: 256, repeatX: 2, repeatY: 2, seed: 303 }),
+    asphaltRoad: createAsphaltPBR({ size: 256, withMarkings: true, repeatX: 1, repeatY: 1, seed: 404 }),
+    asphaltPlain: createAsphaltPBR({ size: 256, withMarkings: false, repeatX: 2, repeatY: 2, seed: 439 }),
+    grass: createGrassPBR({ size: 256, repeatX: 6, repeatY: 6, seed: 505 }),
+    terrainGrass: (() => {
+      const g = createGrassPBR({ size: 256, repeatX: 32, repeatY: 38, seed: 577, neutralForVertexColor: true });
+      g.map.anisotropy = 1;
+      g.normalMap.anisotropy = 1;
+      g.roughnessMap.anisotropy = 1;
+      return g;
+    })(),
+    concrete: createWeatheredConcretePBR({ size: 256, repeatX: 1, repeatY: 1, seed: 606, dark: false }),
+    darkConcrete: createWeatheredConcretePBR({ size: 256, repeatX: 1, repeatY: 1, seed: 641, dark: true }),
+  };
+
   return {
-    asphaltColor,
+    pbr,
+    asphaltColor: pbr.asphaltRoad.map,
     asphaltBump,
-    plainAsphalt,
+    plainAsphalt: pbr.asphaltPlain.map,
     curb,
     sidewalk,
     pinkStone,

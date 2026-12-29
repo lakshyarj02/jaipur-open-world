@@ -42,21 +42,25 @@ function buildMaskedRibbon(samples, leftOff, rightOff, yLeft, yRight, uvU, tileL
 }
 
 export function buildRoadNetworkAndTerrain(scene, worldData, textures) {
+  const pbr = textures.pbr;
+
   const roadMat = new THREE.MeshStandardMaterial({
-    map: textures.asphaltColor,
-    bumpMap: textures.asphaltBump,
-    bumpScale: 0.08,
-    roughness: 0.86,
+    map: pbr.asphaltRoad.map,
+    normalMap: pbr.asphaltRoad.normalMap,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughnessMap: pbr.asphaltRoad.roughnessMap,
+    roughness: 1.0,
     metalness: 0.05,
     polygonOffset: true,
     polygonOffsetFactor: -1,
   });
 
   const plainRoadMat = new THREE.MeshStandardMaterial({
-    map: textures.plainAsphalt,
-    bumpMap: textures.asphaltBump,
-    bumpScale: 0.07,
-    roughness: 0.86,
+    map: pbr.asphaltPlain.map,
+    normalMap: pbr.asphaltPlain.normalMap,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughnessMap: pbr.asphaltPlain.roughnessMap,
+    roughness: 1.0,
     metalness: 0.05,
     polygonOffset: true,
     polygonOffsetFactor: -2,
@@ -75,10 +79,12 @@ export function buildRoadNetworkAndTerrain(scene, worldData, textures) {
   });
 
   const embankMat = new THREE.MeshStandardMaterial({
-    map: textures.pinkStonePlain,
-    color: 0xa47b60,
-    roughness: 0.94,
-    metalness: 0.02,
+    map: pbr.gravel.map,
+    normalMap: pbr.gravel.normalMap,
+    normalScale: new THREE.Vector2(1.4, 1.4),
+    roughnessMap: pbr.gravel.roughnessMap,
+    roughness: 1.0,
+    metalness: 0.03,
   });
 
   const lampPoleMat = new THREE.MeshStandardMaterial({ color: 0x26211e, metalness: 0.72, roughness: 0.38 });
@@ -191,7 +197,14 @@ export function buildRoadNetworkAndTerrain(scene, worldData, textures) {
 
   // True Seamless Circular Roundabouts (Badi Chaupar, Albert Hall Circle, Jawahar Circle!)
   const ringCurbMat = new THREE.MeshStandardMaterial({ color: 0xf0e4d4, roughness: 0.72 });
-  const lawnMat = new THREE.MeshStandardMaterial({ color: 0x3b6e37, roughness: 0.96 });
+  const lawnMat = new THREE.MeshStandardMaterial({
+    map: pbr.grass.map,
+    normalMap: pbr.grass.normalMap,
+    normalScale: new THREE.Vector2(0.75, 0.75),
+    roughnessMap: pbr.grass.roughnessMap,
+    roughness: 1.0,
+    metalness: 0.02,
+  });
   worldData.circles.forEach((c) => {
     const ring = new THREE.Mesh(new THREE.RingGeometry(c.innerR, c.outerR, 48), plainRoadMat);
     ring.rotation.x = -Math.PI / 2;
@@ -304,8 +317,11 @@ export function buildRoadNetworkAndTerrain(scene, worldData, textures) {
     tGeo,
     new THREE.MeshStandardMaterial({
       vertexColors: true,
-      map: textures.terrainRock,
-      roughness: 0.94,
+      map: pbr.terrainGrass.map,
+      normalMap: pbr.terrainGrass.normalMap,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: pbr.terrainGrass.roughnessMap,
+      roughness: 1.0,
       metalness: 0.02,
     })
   );

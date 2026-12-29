@@ -10,25 +10,70 @@ export function buildJaipurMetro(scene, worldData, textures) {
   const curve = worldData.metroCurve;
   const totalLen = worldData.metroLength;
 
-  const concreteMat = new THREE.MeshStandardMaterial({ color: 0xc8c2b9, roughness: 0.88, metalness: 0.05 });
-  const darkConcrete = new THREE.MeshStandardMaterial({ color: 0x5c5854, roughness: 0.9 });
-  const railMat = new THREE.MeshStandardMaterial({ color: 0x8e959c, metalness: 0.85, roughness: 0.25 });
-  const pinkAccentMat = new THREE.MeshStandardMaterial({ color: 0xd93d7a, roughness: 0.45, metalness: 0.15 });
-  const silverMat = new THREE.MeshStandardMaterial({ color: 0xe6eaee, metalness: 0.72, roughness: 0.22 });
-  const glassMat = new THREE.MeshPhysicalMaterial({
-    color: 0x162938,
-    metalness: 0.25,
-    roughness: 0.08,
-    clearcoat: 1.0,
-    transparent: true,
-    opacity: 0.82,
+  const pbr = textures.pbr;
+
+  const concreteMat = new THREE.MeshStandardMaterial({
+    map: pbr.concrete.map,
+    normalMap: pbr.concrete.normalMap,
+    normalScale: new THREE.Vector2(0.85, 0.85),
+    roughnessMap: pbr.concrete.roughnessMap,
+    roughness: 1.0,
+    metalness: 0.04,
   });
-  const canopyMat = new THREE.MeshPhysicalMaterial({
+  const darkConcrete = new THREE.MeshStandardMaterial({
+    map: pbr.darkConcrete.map,
+    normalMap: pbr.darkConcrete.normalMap,
+    normalScale: new THREE.Vector2(0.95, 0.95),
+    roughnessMap: pbr.darkConcrete.roughnessMap,
+    roughness: 1.0,
+    metalness: 0.05,
+  });
+  const ballastMat = new THREE.MeshStandardMaterial({
+    map: pbr.gravel.map,
+    normalMap: pbr.gravel.normalMap,
+    normalScale: new THREE.Vector2(1.4, 1.4),
+    roughnessMap: pbr.gravel.roughnessMap,
+    roughness: 1.0,
+    metalness: 0.03,
+  });
+  const railMat = new THREE.MeshStandardMaterial({
+    map: pbr.steelRails.map,
+    normalMap: pbr.steelRails.normalMap,
+    normalScale: new THREE.Vector2(1.1, 1.1),
+    roughnessMap: pbr.steelRails.roughnessMap,
+    metalnessMap: pbr.steelRails.metalnessMap,
+    roughness: 1.0,
+    metalness: 1.0,
+  });
+  const pinkAccentMat = new THREE.MeshStandardMaterial({
+    map: pbr.paintedMetalPink.map,
+    normalMap: pbr.paintedMetalPink.normalMap,
+    normalScale: new THREE.Vector2(1.15, 1.15),
+    roughnessMap: pbr.paintedMetalPink.roughnessMap,
+    metalnessMap: pbr.paintedMetalPink.metalnessMap,
+    roughness: 1.0,
+    metalness: 1.0,
+  });
+  const silverMat = new THREE.MeshStandardMaterial({
+    map: pbr.paintedMetalSilver.map,
+    normalMap: pbr.paintedMetalSilver.normalMap,
+    normalScale: new THREE.Vector2(1.25, 1.25),
+    roughnessMap: pbr.paintedMetalSilver.roughnessMap,
+    metalnessMap: pbr.paintedMetalSilver.metalnessMap,
+    roughness: 1.0,
+    metalness: 1.0,
+  });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0x172b3b,
+    metalness: 0.62,
+    roughness: 0.08,
+  });
+  const canopyMat = new THREE.MeshStandardMaterial({
     color: 0xdbe6f0,
-    metalness: 0.2,
-    roughness: 0.18,
+    metalness: 0.22,
+    roughness: 0.2,
     transparent: true,
-    opacity: 0.65,
+    opacity: 0.62,
     side: THREE.DoubleSide,
   });
 
@@ -37,12 +82,17 @@ export function buildJaipurMetro(scene, worldData, textures) {
   const deckHalfW = 3.6;
   const deckThickness = 1.15;
   const dPos = [];
+  const dUV = [];
   const dIdx = [];
   const UP = new THREE.Vector3(0, 1, 0);
+  let arcDist = 0;
+  let prevP = null;
 
   for (let i = 0; i <= deckSegs; i++) {
     const t = i / deckSegs;
     const p = curve.getPointAt(t);
+    if (prevP) arcDist += p.distanceTo(prevP);
+    prevP = p;
     const tan = curve.getTangentAt(t).normalize();
     const right = new THREE.Vector3().crossVectors(tan, UP).normalize();
 
@@ -52,6 +102,8 @@ export function buildJaipurMetro(scene, worldData, textures) {
     const br = tr.clone(); br.y -= deckThickness;
 
     dPos.push(tl.x, tl.y, tl.z, tr.x, tr.y, tr.z, br.x, br.y, br.z, bl.x, bl.y, bl.z);
+    const vCoord = arcDist / 4.2;
+    dUV.push(0, vCoord, 1.6, vCoord, 2.0, vCoord, 0.4, vCoord);
 
     if (i < deckSegs) {
       const a = i * 4;
@@ -68,9 +120,10 @@ export function buildJaipurMetro(scene, worldData, textures) {
   }
   const deckGeo = new THREE.BufferGeometry();
   deckGeo.setAttribute('position', new THREE.Float32BufferAttribute(dPos, 3));
+  deckGeo.setAttribute('uv', new THREE.Float32BufferAttribute(dUV, 2));
   deckGeo.setIndex(dIdx);
   deckGeo.computeVertexNormals();
-  const deckMesh = new THREE.Mesh(deckGeo, concreteMat);
+  const deckMesh = new THREE.Mesh(deckGeo, ballastMat);
   deckMesh.castShadow = true;
   deckMesh.receiveShadow = true;
   group.add(deckMesh);

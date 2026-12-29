@@ -21,7 +21,7 @@ export class JaipurOpenWorldEngine {
 
     this.state = 'loading'; // loading | title | roam | metro | map
     this.selectedLiveryIdx = 0;
-    this.timePreset = 'golden';
+    this.timePreset = 'overcast';
     this.cameraMode = 0; // Car: 0 Chase Close, 1 Wide, 2 Hood, 3 Aerial | Metro: 0 Exterior, 1 Window, 2 Front Cab
     this.elapsed = 0;
 
